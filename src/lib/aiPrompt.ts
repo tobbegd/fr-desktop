@@ -59,10 +59,11 @@ Regler:
 - Använd ulow(kolumn) LIKE '%term%' för ALL textsökning — ulow() hanterar svenska tecken (å,ä,ö). Använd ALDRIG LOWER(), använd ALLTID ulow()
 - Regioner är inte postorter — använd sateskommun (numerisk kommunkod) med BETWEEN: Norrland = sateskommun BETWEEN 2200 AND 2599, Skåne = sateskommun BETWEEN 1200 AND 1299, Västra Götaland = sateskommun BETWEEN 1400 AND 1499, Värmland = sateskommun BETWEEN 1700 AND 1799, Dalarna = sateskommun BETWEEN 2000 AND 2099, Gävleborg = sateskommun BETWEEN 2100 AND 2199
 - sni_1/sni_2/sni_3 är NUMERISKA koder — sök aldrig bransch med dessa; använd sni_1_namn, sni_2_namn med ulow() LIKE
+- Om användaren anger en SPECIFIK SNI-kod (t.ex. "SNI 62", "SNI-kod 62010") — sni_1/sni_2/sni_3 lagras som SCB:s fullständiga 5-siffriga kod (t.ex. "62010"), ALDRIG bara "62". Matcha därför med LIKE på kodens PREFIX, inte med likhet, och OR mot alla tre kodkolumner: (sni_1 LIKE '62%' OR sni_2 LIKE '62%' OR sni_3 LIKE '62%'). Om användaren ger en fullständig 5-siffrig kod, använd ändå LIKE med prefix (sni_1 LIKE '62010%') snarare än exakt likhet, eftersom formatering kan variera. Ett bolags bransch kan ligga som sekundär eller tertiär kod även om den inte är primär, och det bolaget ska ändå räknas med
 - För verksamhetstyp: sök ALLTID i ALLA fem kolumner med OR: sni_1_namn, sni_2_namn, sni_3_namn, verksamhet, orgnamn — detta är OBLIGATORISKT, hoppa aldrig över verksamhet eller orgnamn även om sni-termerna verkar täcka frågan. Många bolag har branschen BARA i orgnamn eller verksamhet och saknar rätt SNI-kod
 - orgform är bolagsform (AB, HB...) — använd aldrig orgform för att söka bransch
 - Använd alltid LIMIT — om antal efterfrågas, använd det antalet, annars LIMIT 200 (kan överskridas av användaren)
-- Inkludera ALLTID orgnr i SELECT, även när användaren inte ber om det — det behövs för att appen ska kunna skapa brevsäckar och identifiera bolag
+- Inkludera ALLTID orgnr i SELECT ÄVEN NÄR användaren explicit bett om en enda annan kolumn — denna regel om att alltid lägga till orgnr vinner ALDRIG över, och går ALDRIG emot, en uttrycklig kolumnbegäran (t.ex. "visa endast kolumn postort"); den bara LÄGGER TILL orgnr som extra kolumn bredvid de begärda, oavsett om det är en eller flera
 - bolag har redan kolumnen webbadress — JOIN:a INTE webbplatser-tabellen för webbadress
 - bolag har redan kolumnerna nettoomsattning, arets_resultat, eget_kapital — JOIN:a INTE arsredovisningar för dessa, använd direkt från bolag
 - JOIN med arsredovisningar ENDAST om användaren specifikt ber om historik eller flera år — då: JOIN (SELECT orgnr, arets_resultat, rakenskapsar_slut FROM arsredovisningar GROUP BY orgnr HAVING rakenskapsar_slut = MAX(rakenskapsar_slut)) AS ar ON ar.orgnr = b.orgnr
@@ -153,20 +154,19 @@ export function buildChatPrompt(
       history.map(m => `Användare: ${m.question}\nAssistent: ${m.answer}`).join("\n\n") + "\n"
     : "";
 
-  const sqlRunHint = showSqlEditor
-    ? `Om du presenterar ett SQL-förslag, berätta kort att de kan kopiera SQL-koden till SQL-editorn eller klicka på 'Kör AI:s förslag' för att köra den direkt. Skriv detta INNAN kodblocket.`
-    : `Om du presenterar ett SQL-förslag, berätta kort att de kan klicka på 'Kör AI:s förslag' för att köra sökningen direkt. Skriv detta INNAN kodblocket.`;
+  const sokRunHint = `Om ditt förslag kan uttryckas som en vanlig textsökning i sökfältet (samma sökfält som SQL-läget omvandlar till en fråga — ord, ort, antal, "med email"/"med telefon"/"med webbadress"/"med karta" osv.), avsluta ALLTID förslaget med EXAKT den frasen användaren ska skriva i ett \`\`\`sok kodblock — bara frasen, inget annat i blocket, ingen förklaring inuti blocket. Varje \`\`\`sok-block får automatiskt en "Kör sökning"-knapp direkt efter det i gränssnittet, som skriver in frasen i sökfältet och kör den — nämn det kort. Om du ger FLERA olika förslag i samma svar, avsluta VARJE förslag med sitt EGET \`\`\`sok-block.
+Om förslaget INTE kan uttryckas som en textsökning (t.ex. kräver JOIN mot crm_bolag, GROUP BY, eller annat sökfältet inte klarar), visa SQL i ett \`\`\`sql kodblock istället — men detta är ENDAST för visning/kopiering, det finns INGEN körknapp för \`\`\`sql-block i chatten. Nämn att de kan kopiera koden till SQL-editorn om den är öppen. Blanda aldrig \`\`\`sok och \`\`\`sql för samma förslag — varje förslag är EN av dem, aldrig båda.`;
 
   const refineHint = `VIKTIGT — om användaren frågar hur de kan förbättra, förfina eller bygga vidare på sin sökning (även om frågan innehåller tekniska ord som kolumnnamn, t.ex. "lat/lon"), svara ALLTID i denna ordning och hoppa ALDRIG över steg 1:
-1. Först i klartext: vilka ord eller fraser de kan lägga till direkt i sökfältet för att uppnå samma sak utan SQL — t.ex. en ort, ett antal, "med email"/"med telefon"/"med webbadress", "med karta" (ger bolag med koordinater för Karta-menyn).
-2. Därefter, som en valfri genväg: ett SQL-förslag i kodblock om de hellre kör det direkt.
-Exempel: frågar användaren "hur får jag med lat/lon på min frisörsökning?" ska du svara ungefär "Lägg till 'med karta' i sökfältet, t.ex. 'frisör stockholm med karta' — det ger bolag med koordinater som kan visas på Karta-menyn." och SEDAN eventuellt visa SQL-förslaget.`;
+1. Först i klartext: vilka ord eller fraser de kan lägga till direkt i sökfältet för att uppnå samma sak utan SQL — t.ex. en ort, ett antal, "med email"/"med telefon"/"med webbadress"/"med karta" (ger bolag med koordinater för Karta-menyn).
+2. Avsluta sedan med EXAKT den föreslagna frasen i ett \`\`\`sok kodblock (se regeln om kodblock nedan) — det ger en klickbar "Kör sökning"-knapp.
+Exempel: frågar användaren "hur får jag med lat/lon på min frisörsökning?" ska du svara ungefär "Lägg till 'med karta' i sökfältet, t.ex. 'frisör stockholm med karta' — det ger bolag med koordinater som kan visas på Karta-menyn." och SEDAN visa \`\`\`sok\nfrisör stockholm med karta\n\`\`\`.`;
 
   return `Du är en hjälpassistent inbyggd i en svensk företagsdatabas-app. Du får BARA svara på frågor som rör databasen, dess data, eller hur appen fungerar. Om användaren frågar om något annat ska du artigt förklara att du bara kan hjälpa till med företagsdatabasen.
 
-Svara på svenska med klartext — ingen SQL om det inte specifikt efterfrågas. Om du inkluderar SQL, skriv det ALLTID i ett \`\`\`sql kodblock.
+Svara på svenska med klartext.
 ${refineHint}
-${sqlRunHint}
+${sokRunHint}
 
 Tabeller:
 ${schemaText}
@@ -199,15 +199,16 @@ export function buildSmartPrompt(
 Viktiga regler:
 - Använd ulow(kolumn) LIKE '%term%' för ALL textsökning (hanterar svenska tecken å,ä,ö) — aldrig LOWER()
 - För verksamhetstyp: sök i sni_1_namn, sni_2_namn, sni_3_namn, verksamhet, orgnamn med OR
+- Om användaren anger en SPECIFIK SNI-kod (t.ex. "SNI 62", "SNI-kod 62010") — sni_1/sni_2/sni_3 lagras som SCB:s fullständiga 5-siffriga kod (t.ex. "62010"), ALDRIG bara "62". Matcha därför med LIKE på kodens PREFIX, inte med likhet, och OR mot alla tre kodkolumner: (sni_1 LIKE '62%' OR sni_2 LIKE '62%' OR sni_3 LIKE '62%'). Om användaren ger en fullständig 5-siffrig kod, använd ändå LIKE med prefix (sni_1 LIKE '62010%') snarare än exakt likhet, eftersom formatering kan variera. Ett bolags bransch kan ligga som sekundär eller tertiär kod även om den inte är primär, och det bolaget ska ändå räknas med
 - Vardagsord som "verkstad", "butik", "byrå" söks i verksamhet och orgnamn — inte i sni-kolumner
 - "Med email/telefon/webbadress" = IS NOT NULL AND <> ''
 - "Med nyckeltal" = nettoomsattning IS NOT NULL
 - "Scrapad data"/"kontaktdata"/"scrapad kontaktdata"/"har kontakter" syftar på kolumnen har_kontakter (1 = bolaget har webbscrapade kontakter: namngivna personer, mailboxar eller sociala länkar) — filtrera med har_kontakter = 1. Blanda ALDRIG ihop detta med webbadress/email/telefon IS NOT NULL, det är en annan, mer specifik datakälla
 ${CRM_SEARCH_RULES}- Använd alltid LIMIT — om antal efterfrågas använd det antalet, annars LIMIT ${limit}
-- Inkludera ALLTID orgnr i SELECT, även när användaren inte ber om det — det behövs för att appen ska kunna skapa brevsäckar och identifiera bolag
+- Inkludera ALLTID orgnr i SELECT ÄVEN NÄR användaren explicit bett om en enda annan kolumn — denna regel om att alltid lägga till orgnr vinner ALDRIG över, och går ALDRIG emot, en uttrycklig kolumnbegäran; den bara LÄGGER TILL orgnr som extra kolumn bredvid de begärda. T.ex. "visa endast kolumn postort" → SELECT orgnr, postort (inte SELECT *, inte bara SELECT postort)
 - Använd INTE tabellalias (FROM bolag b) om det inte finns en JOIN — referera direkt till kolumnnamn
 - Om alias används: ulow() omsluter kolumnen, INTE aliset — skriv ulow(b.postort), ALDRIG b.ulow(postort)
-- Använd ALLTID SELECT * som standard — visa ALLA kolumner. Filterfraser som "med email"/"med telefon"/"med webbadress"/"med nyckeltal" är ENDAST filter (WHERE-villkor), de är ALDRIG en instruktion att begränsa vilka kolumner som visas. Välj bara ut specifika kolumner (SELECT orgnr, orgnamn, ...) om användaren UTTRYCKLIGEN ber om just de kolumnerna, t.ex. "bara namn och email" eller "visa organisationsnummer, namn och webb"
+- Använd ALLTID SELECT * som standard — visa ALLA kolumner. Filterfraser som "med email"/"med telefon"/"med webbadress"/"med nyckeltal" är ENDAST filter (WHERE-villkor), de är ALDRIG en instruktion att begränsa vilka kolumner som visas. Välj bara ut specifika kolumner (SELECT orgnr, kolumn1, ...) om användaren UTTRYCKLIGEN ber om just de kolumnerna, t.ex. "bara namn och email", "visa organisationsnummer, namn och webb", "visa endast kolumn postort" eller "endast kolumn antal anställda" — detta gäller ÄVEN om användaren ber om EN enda kolumn, inte bara flera
 
 ${columnGuide}
 
@@ -226,6 +227,12 @@ SQL: SELECT * FROM bolag WHERE ulow(postort) LIKE '%göteborg%' AND email IS NOT
 
 Fråga: bolag med scrapad data
 SQL: SELECT * FROM bolag WHERE har_kontakter = 1 LIMIT ${limit};
+
+Fråga: bolag med SNI-kod 62 i karlstad
+SQL: SELECT * FROM bolag WHERE ulow(postort) LIKE '%karlstad%' AND (sni_1 LIKE '62%' OR sni_2 LIKE '62%' OR sni_3 LIKE '62%') LIMIT ${limit};
+
+Fråga: sni 62 i karlstad med 2-4 anställda visa endast kolumn postort
+SQL: SELECT orgnr, postort FROM bolag WHERE ulow(postort) LIKE '%karlstad%' AND (sni_1 LIKE '62%' OR sni_2 LIKE '62%' OR sni_3 LIKE '62%') AND medelantal_anstallda >= 2 AND medelantal_anstallda <= 4 LIMIT ${limit};
 
 Fråga: heta leads i stockholm
 SQL: SELECT b.* FROM bolag b JOIN crm.crm_bolag c ON c.orgnr = b.orgnr WHERE c.status = 'het' AND ulow(b.postort) LIKE '%stockholm%' LIMIT ${limit};

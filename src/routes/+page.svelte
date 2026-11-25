@@ -357,6 +357,7 @@
       tier = result.tier;
       log(`Verifierad: ${email} (${tier})`);
       offlineLogins = 0;
+      isOnline = true;
       await savePrefs({ serverUrl, apiKey, email, tier, offlineLogins: 0 });
       hasCheckedUpdate = false;
       view = "main";
@@ -454,7 +455,14 @@
           >✕</button>
         {/if}
       </div>
-      <p class="text-zinc-400 text-sm mb-6">Ange din API-nyckel för att aktivera appen.</p>
+      <p class="text-zinc-400 text-sm mb-6">
+        Ange din API-nyckel för att aktivera appen. Hittar du den inte?
+        <button
+          type="button"
+          onclick={() => openUrl("https://foretagsdatabas.se/account")}
+          class="text-zinc-300 underline hover:text-white transition-colors cursor-pointer"
+        >Hämta den på foretagsdatabas.se</button>
+      </p>
 
       <div class="flex flex-col gap-4">
         <div>
@@ -514,7 +522,7 @@
         {#if isOnline === true && apiKey}
           <button
             onclick={() => { showCrmManager = true; crmManagerInitial = []; }}
-            class="relative text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
+            class="relative text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer mr-2"
             title="CRM"
             aria-label="CRM"
           >

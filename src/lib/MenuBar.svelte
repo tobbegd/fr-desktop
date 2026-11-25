@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { fly } from 'svelte/transition';
-
   export type MenuItem =
     | { label: string; action: () => void; shortcut?: string; disabled?: boolean }
     | { separator: true };
@@ -11,8 +9,6 @@
   let { menus }: Props = $props();
 
   let openIdx = $state<number | null>(null);
-  let hovered = $state(false);
-  const expanded = $derived(hovered || openIdx !== null);
   // torn: menuIdx → { x, y }
   let torn = $state<Map<number, { x: number; y: number }>>(new Map());
   let drag = $state<{ idx: number; ox: number; oy: number; mx: number; my: number } | null>(null);
@@ -59,29 +55,17 @@
 
 <svelte:window onmousemove={onMouseMove} onmouseup={onMouseUp} onclick={onWindowClick} />
 
-<div class="flex self-stretch" data-menubar
-  onmouseenter={() => hovered = true}
-  onmouseleave={() => hovered = false}
->
+<div class="flex self-stretch group" data-menubar>
   {#each menus as menu, idx}
     {@const isTorn = torn.has(idx)}
-    {#if idx === 0 || expanded}
-    <div class="relative self-stretch flex"
-      in:fly={{ x: -8, duration: 130, delay: idx > 0 ? (idx - 1) * 45 : 0 }}
-      out:fly={{ x: -8, duration: 80, delay: idx > 0 ? (menus.length - 1 - idx) * 30 : 0 }}
-    >
+    <div class="relative self-stretch flex">
       <button
         data-menu-trigger={idx}
         onclick={(e) => { toggle(idx); }}
         class="px-3 text-sm transition-colors cursor-pointer self-stretch flex items-center gap-1
-          {openIdx === idx ? 'bg-zinc-700 text-white' : isTorn ? 'text-zinc-600' : 'text-zinc-300 hover:text-white hover:bg-zinc-800'}"
+          {openIdx === idx ? 'bg-zinc-700 text-white' : isTorn ? 'text-zinc-600' : 'text-zinc-500 group-hover:text-white hover:bg-zinc-800'}"
       >
         <span>{menu.label}</span>
-        {#if idx === 0 && !expanded}
-          <svg width="6" height="10" viewBox="0 0 6 10" fill="none" class="shrink-0 opacity-50">
-            <path d="M0.5 0.5L5.5 5L0.5 9.5Z" fill="currentColor"/>
-          </svg>
-        {/if}
       </button>
 
       {#if openIdx === idx}
@@ -111,7 +95,6 @@
         </div>
       {/if}
     </div>
-    {/if}
   {/each}
 </div>
 

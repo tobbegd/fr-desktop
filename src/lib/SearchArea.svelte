@@ -89,7 +89,7 @@
   let offsetInput = $state<HTMLInputElement | null>(null);
   let limitInput = $state<HTMLInputElement | null>(null);
   let aiInputFocused = $state(false);
-  let chatMessages = $state<{ question: string; answer: string; answerSql: string | null; ts: string; corrected?: boolean }[]>([]);
+  let chatMessages = $state<{ question: string; answer: string; ts: string; corrected?: boolean }[]>([]);
   let latestSqlBtn = $state<HTMLButtonElement | null>(null);
 
   const aiQueryByMode: Record<string, string> = { sql: "", chat: "" };
@@ -814,6 +814,36 @@
     return "";
   }
 
+  // Delar upp ett AI-svar i textbitar och körbara block i den ordning de förekommer.
+  // ```sok = en textfras att skriva i sökfältet, körs via samma väg som en manuell
+  // sökning (runAiQuery) — får en "Kör sökning"-knapp.
+  // ```sql = SQL endast för visning/kopiering till SQL-editorn — INGEN körknapp,
+  // eftersom AI:n annars kan hitta på SQL utan att den faktiskt validerats.
+  type AnswerSegment =
+    | { type: "text"; content: string }
+    | { type: "sok"; query: string }
+    | { type: "sql"; sql: string };
+  function splitAnswerIntoSegments(text: string): AnswerSegment[] {
+    const segments: AnswerSegment[] = [];
+    const re = /```(sok|sql)\s*([\s\S]*?)```/gi;
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(text)) !== null) {
+      const before = text.slice(lastIndex, match.index);
+      if (before.trim()) segments.push({ type: "text", content: before.trim() });
+      const kind = match[1].toLowerCase();
+      const body = match[2].trim();
+      if (body) {
+        if (kind === "sok") segments.push({ type: "sok", query: body });
+        else segments.push({ type: "sql", sql: body });
+      }
+      lastIndex = match.index + match[0].length;
+    }
+    const rest = text.slice(lastIndex);
+    if (rest.trim()) segments.push({ type: "text", content: rest.trim() });
+    return segments.length > 0 ? segments : [{ type: "text", content: text.trim() }];
+  }
+
   function looksLikeSql(text: string): boolean {
     const t = text.trimStart().toUpperCase();
     return /^(SELECT|INSERT|UPDATE|DELETE|WITH|PRAGMA|CREATE|DROP|ALTER|EXPLAIN|ATTACH|DETACH|BEGIN|COMMIT|ROLLBACK)[\s(]/.test(t);
@@ -843,7 +873,7 @@
       if (aiMode === "chat") {
         if (aiQuery.trim().toLowerCase() === "hjälp") {
           const ts = new Date().toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit" });
-          chatMessages = [{ question: "hjälp", answer: APP_HELP_TEXT, answerSql: null, ts }, ...chatMessages];
+          chatMessages = [{ question: "hjälp", answer: APP_HELP_TEXT, ts }, ...chatMessages];
           aiQuery = "";
           aiRunning = false;
           setTimeout(() => { aiInput?.focus(); }, 0);
@@ -852,10 +882,9 @@
         const history = [...chatMessages].reverse();
         const raw = await callAi(buildChatPrompt(schema, aiQuery, aiExpl, sqlQuery, history, showSqlEditor));
         const answer = raw.trim();
-        const answerSql = extractSqlFromText(answer) || null;
         const question = aiQuery;
         const ts = new Date().toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit" });
-        chatMessages = [{ question, answer, answerSql, ts }, ...chatMessages];
+        chatMessages = [{ question, answer, ts }, ...chatMessages];
         aiQuery = "";
         setTimeout(() => { aiInput?.focus(); }, 0);
       } else {
@@ -887,41 +916,10 @@
     }
   }
 
-  async function runChatSuggestion(sql: string, autoCorrect = true) {
-    sql = sql.replace(/;+\s*$/, '').replace(/\s+LIMIT\s+\d+(\s+OFFSET\s+\d+)?\s*$/i, '').trim() + `\nLIMIT ${aiLimit}${aiOffset > 0 ? ' OFFSET ' + aiOffset : ''}`;
-    running = true;
-    error = "";
-    result = null;
-    try {
-      const res = await tauri<{ columns: string[]; rows: unknown[][]; truncated: boolean }>(
-        "query_db", { dbPath, sql }
-      );
-      running = false;
-      sqlQuery = sql;
-      switchMode('sql');
-      result = res;
-      addToHistory(sql);
-    } catch (e) {
-      running = false;
-      if (!autoCorrect) { error = String(e); switchMode('sql'); return; }
-      const errorText = String(e).replace(/^Error: /, '').split('\n')[0];
-      const question = `SQL-felet: "${errorText}". Korrigera SQL-frågan.`;
-      const ts = new Date().toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit" });
-      chatMessages = [{ question, answer: "…", answerSql: null, ts, corrected: true }, ...chatMessages];
-      aiRunning = true;
-      try {
-        const schema = await tauri<Record<string, string[]>>("get_schema", { dbPath });
-        const history = [...chatMessages.slice(1)].reverse();
-        const raw = await callAi(buildChatPrompt(schema, question, aiExpl, sql, history, showSqlEditor));
-        const answer = raw.trim();
-        const answerSql = extractSqlFromText(answer) || null;
-        chatMessages = [{ question, answer, answerSql, ts, corrected: true }, ...chatMessages.slice(1)];
-      } catch {
-        chatMessages = [{ question, answer: "Kunde inte korrigera SQL:en automatiskt.", answerSql: null, ts, corrected: true }, ...chatMessages.slice(1)];
-      } finally {
-        aiRunning = false;
-      }
-    }
+  async function runSokSuggestion(query: string) {
+    switchMode('sql');
+    aiQuery = query;
+    await runAiQuery();
   }
 
   async function runQuery(resetSort = false) {
@@ -1081,21 +1079,21 @@
     <div class="px-3 pt-12 pb-5">
       <div class="flex items-center gap-2">
         <!-- Vänster: historik (SQL-läge) / tom (chat-läge) — fast höjd för stabil layout -->
-        <div class="flex-1 flex flex-col gap-0.5 h-[80px] pr-2">
+        <div class="flex-1 min-w-0 flex flex-col gap-0.5 h-[80px] pr-2">
           {#if aiMode === 'sql' && aiQueryHistory.length > 0}
             <p class="text-[9px] uppercase tracking-wide text-zinc-600 shrink-0 select-none">Historik</p>
           {/if}
-          <div class="flex-1 flex flex-col gap-0.5 overflow-y-auto no-scrollbar" use:rowscroll={22} style="-webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 20%, black 70%, transparent 100%); mask-image: linear-gradient(to bottom, transparent 0%, black 20%, black 70%, transparent 100%)">
+          <div class="flex-1 min-w-0 flex flex-col gap-0.5 overflow-y-auto no-scrollbar" use:rowscroll={22} style="-webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 20%, black 70%, transparent 100%); mask-image: linear-gradient(to bottom, transparent 0%, black 20%, black 70%, transparent 100%)">
             {#if aiMode === 'sql'}
             <div class="shrink-0 h-4"></div>
             {#each aiQueryHistory as q, idx}
               <div
-                class="group flex items-center justify-between gap-1 cursor-pointer select-none"
+                class="group flex items-center justify-between gap-1 min-w-0 cursor-pointer select-none"
                 onclick={() => { aiQuery = q; runAiQuery(); }}
               >
                 <span class="w-2 h-2 shrink-0 transition-all"
                   style="background:{aiHistoryColors[idx]}; box-shadow: 0 0 5px {aiHistoryColors[idx]}"></span>
-                <span class="text-base text-zinc-500 group-hover:text-zinc-300 truncate transition-colors flex-1">{q}</span>
+                <span class="text-base text-zinc-500 group-hover:text-zinc-300 truncate transition-colors flex-1 min-w-0">{q}</span>
               </div>
             {/each}
             {/if}
@@ -1126,7 +1124,7 @@
                   class="text-xs font-medium transition-colors cursor-pointer px-3 py-1.5
                     {aiMode === 'chat' ? 'text-green-400' : 'text-zinc-500 hover:text-zinc-300'}"
                   style={aiMode === 'chat' ? 'text-shadow: 0 0 8px #00ff88' : ''}
-                >Chat</button>
+                >Hjälp</button>
                 <span class="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-1.5 px-2 py-1 text-xs rounded bg-zinc-800 border border-zinc-700 text-zinc-300 whitespace-nowrap opacity-0 group-hover/tip:opacity-100 transition-opacity delay-700 z-50">ctrl+space → växla mellan sök och chat läge</span>
               </div>
             </div>
@@ -1135,7 +1133,7 @@
             <textarea
               bind:this={aiInput}
               bind:value={aiQuery}
-              placeholder={aiReady ? (aiMode === 'chat' ? "Ställ en fråga..." : "Sök företag...") : "AI ej konfigurerad — klicka för att konfigurera"}
+              placeholder={aiReady ? (aiMode === 'chat' ? "Fråga om din sökning eller databasen..." : "Sök i företagsdatabasen med vanlig text...") : "AI ej konfigurerad — klicka för att konfigurera"}
               class="ai-glow-input w-full px-3 py-3 placeholder-zinc-600 focus:outline-none resize-none leading-relaxed text-[15px]"
               style="min-height: 64px; max-height: {AI_INPUT_MAX_H}px; transition: height 0.1s ease;"
               readonly={!aiReady || aiRunning}
@@ -1322,7 +1320,7 @@
     </div>
 
     <!-- SQL-fält (visas via Fönster-meny) -->
-    {#if showSqlEditor}
+    {#if showSqlEditor && aiMode !== 'chat'}
     <div class="px-3 pt-2 pb-3 flex flex-col gap-2 border-t border-zinc-800">
       <div class="flex items-center gap-2">
         <span class="text-xs text-zinc-600 shrink-0">SQL</span>
@@ -1408,30 +1406,36 @@
   {#if aiMode === 'chat' && chatMessages.length > 0}
     <div class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-4 px-3 pt-2 pb-4">
       {#each chatMessages as msg, i}
+        {@const segments = splitAnswerIntoSegments(msg.answer)}
         <div class="flex flex-col gap-1.5">
           <p class="text-sm text-zinc-500 text-right pr-1 truncate"><span class="text-zinc-700 text-xs mr-1.5">{msg.ts}</span>{msg.question}</p>
-          <div class="rounded-lg border bg-zinc-900 px-4 py-3 {msg.corrected ? 'border-amber-900/60' : 'border-zinc-700'}">
+          <div class="rounded-lg border bg-zinc-900 px-4 py-3 flex flex-col gap-2 {msg.corrected ? 'border-amber-900/60' : 'border-zinc-700'}">
             {#if msg.corrected}
-              <p class="text-[11px] text-amber-700 mb-2">↻ självkorrigerad</p>
+              <p class="text-[11px] text-amber-700 -mb-1">↻ självkorrigerad</p>
             {/if}
-            <p class="text-[15px] text-zinc-300 whitespace-pre-wrap leading-relaxed">{msg.answer}</p>
-          </div>
-          {#if msg.answerSql}
-            <div class="flex justify-center">
-              {#if i === 0}
-                <button
-                  bind:this={latestSqlBtn}
-                  onclick={() => runChatSuggestion(fixSql(msg.answerSql!), !msg.corrected)}
-                  class="px-3 py-0.5 text-xs rounded-full border border-transparent bg-zinc-900 text-emerald-400 hover:border-emerald-600 hover:text-emerald-300 focus:border-emerald-500 focus:outline-none transition-colors cursor-pointer select-none"
-                >Kör AI:s förslag</button>
+            {#each segments as seg, segIdx}
+              {#if seg.type === 'text'}
+                <p class="text-[15px] text-zinc-300 whitespace-pre-wrap leading-relaxed">{seg.content}</p>
+              {:else if seg.type === 'sok'}
+                <div class="flex justify-center py-0.5">
+                  {#if i === 0 && segments.slice(0, segIdx).every(s => s.type !== 'sok')}
+                    <button
+                      bind:this={latestSqlBtn}
+                      onclick={() => runSokSuggestion(seg.query)}
+                      class="px-3 py-0.5 text-xs rounded-full border border-transparent bg-zinc-900 text-emerald-400 hover:border-emerald-600 hover:text-emerald-300 focus:border-emerald-500 focus:outline-none transition-colors cursor-pointer select-none"
+                    >Kör sökning</button>
+                  {:else}
+                    <button
+                      onclick={() => runSokSuggestion(seg.query)}
+                      class="px-3 py-0.5 text-xs rounded-full border border-transparent bg-zinc-900 text-emerald-400 hover:border-emerald-600 hover:text-emerald-300 focus:border-emerald-500 focus:outline-none transition-colors cursor-pointer select-none"
+                    >Kör sökning</button>
+                  {/if}
+                </div>
               {:else}
-                <button
-                  onclick={() => runChatSuggestion(fixSql(msg.answerSql!), !msg.corrected)}
-                  class="px-3 py-0.5 text-xs rounded-full border border-transparent bg-zinc-900 text-emerald-400 hover:border-emerald-600 hover:text-emerald-300 focus:border-emerald-500 focus:outline-none transition-colors cursor-pointer select-none"
-                >Kör AI:s förslag</button>
+                <pre class="text-xs font-mono text-zinc-400 bg-zinc-950 border border-zinc-800 rounded px-3 py-2 overflow-x-auto whitespace-pre">{seg.sql}</pre>
               {/if}
-            </div>
-          {/if}
+            {/each}
+          </div>
         </div>
       {/each}
       <div class="flex justify-center">
