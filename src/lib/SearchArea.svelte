@@ -1363,7 +1363,7 @@
         </div>
       {/if}
       <div class="flex items-center gap-2 mt-2">
-        <div class="flex-1"></div>
+        <div class="flex-1 pr-24"></div>
         <div class="w-[44%] h-10 flex items-start justify-between gap-2 px-1">
           {#if tipsDismissed}
             <div class="flex-1"></div>
@@ -1380,7 +1380,7 @@
             >✕</button>
           {/if}
         </div>
-        <div class="flex-1"></div>
+        <div class="flex-1 pl-2"></div>
       </div>
       {#if aiError}
         <p class="text-xs text-red-400 mt-1">{aiError}</p>
