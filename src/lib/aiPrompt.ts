@@ -1,7 +1,7 @@
 const COLUMN_DESCRIPTIONS_FALLBACK: Record<string, string> = {
   orgnamn:        "företagets namn — använd ulow(orgnamn) LIKE för sökning",
   orgnr:          "organisationsnummer",
-  orgform:        "bolagsform t.ex. AB, HB, EF, KB — INTE bransch eller verksamhet",
+  orgform:        "bolagsform/juridisk form — lagras som Bolagsverkets kod med suffix -ORGFO: AB-ORGFO (aktiebolag), E-ORGFO (enskild firma/enskild näringsidkare), HB-ORGFO (handelsbolag), KB-ORGFO (kommanditbolag), BRF-ORGFO (bostadsrättsförening), EK-ORGFO (ekonomisk förening). Matcha ALLTID med fullständig kod inkl. -ORGFO-suffix, ALDRIG bara 'E' eller 'AB' — INTE bransch eller verksamhet",
   aktiv:          "1 om aktivt bolag, 0 om inaktivt",
   postort:        "ort/stad — sök med ulow(postort) LIKE '%stockholm%'",
   postnummer:     "postnummer",
@@ -61,7 +61,7 @@ Regler:
 - sni_1/sni_2/sni_3 är NUMERISKA koder — sök aldrig bransch med dessa; använd sni_1_namn, sni_2_namn med ulow() LIKE
 - Om användaren anger en SPECIFIK SNI-kod (t.ex. "SNI 62", "SNI-kod 62010") — sni_1/sni_2/sni_3 lagras som SCB:s fullständiga 5-siffriga kod (t.ex. "62010"), ALDRIG bara "62". Matcha därför med LIKE på kodens PREFIX, inte med likhet, och OR mot alla tre kodkolumner: (sni_1 LIKE '62%' OR sni_2 LIKE '62%' OR sni_3 LIKE '62%'). Om användaren ger en fullständig 5-siffrig kod, använd ändå LIKE med prefix (sni_1 LIKE '62010%') snarare än exakt likhet, eftersom formatering kan variera. Ett bolags bransch kan ligga som sekundär eller tertiär kod även om den inte är primär, och det bolaget ska ändå räknas med
 - För verksamhetstyp: sök ALLTID i ALLA fem kolumner med OR: sni_1_namn, sni_2_namn, sni_3_namn, verksamhet, orgnamn — detta är OBLIGATORISKT, hoppa aldrig över verksamhet eller orgnamn även om sni-termerna verkar täcka frågan. Många bolag har branschen BARA i orgnamn eller verksamhet och saknar rätt SNI-kod
-- orgform är bolagsform (AB, HB...) — använd aldrig orgform för att söka bransch
+- orgform är bolagsform, lagrad som Bolagsverkets kod med -ORGFO-suffix — använd aldrig orgform för att söka bransch. "Enskild firma"/"enskild näringsidkare"/"enskild näringsverksamhet" = orgform = 'E-ORGFO'. "Aktiebolag" = orgform = 'AB-ORGFO'. "Handelsbolag" = orgform = 'HB-ORGFO'. Matcha ALLTID hela koden inkl. -ORGFO-suffix
 - Använd alltid LIMIT — om antal efterfrågas, använd det antalet, annars LIMIT 200 (kan överskridas av användaren)
 - Inkludera ALLTID orgnr i SELECT ÄVEN NÄR användaren explicit bett om en enda annan kolumn — denna regel om att alltid lägga till orgnr vinner ALDRIG över, och går ALDRIG emot, en uttrycklig kolumnbegäran (t.ex. "visa endast kolumn postort"); den bara LÄGGER TILL orgnr som extra kolumn bredvid de begärda, oavsett om det är en eller flera
 - bolag har redan kolumnen webbadress — JOIN:a INTE webbplatser-tabellen för webbadress
@@ -204,6 +204,7 @@ Viktiga regler:
 - "Med email/telefon/webbadress" = IS NOT NULL AND <> ''
 - "Med nyckeltal" = nettoomsattning IS NOT NULL
 - "Scrapad data"/"kontaktdata"/"scrapad kontaktdata"/"har kontakter" syftar på kolumnen har_kontakter (1 = bolaget har webbscrapade kontakter: namngivna personer, mailboxar eller sociala länkar) — filtrera med har_kontakter = 1. Blanda ALDRIG ihop detta med webbadress/email/telefon IS NOT NULL, det är en annan, mer specifik datakälla
+- orgform är bolagsform, lagrad som Bolagsverkets kod med -ORGFO-suffix. "Enskild firma"/"enskild näringsidkare"/"enskild näringsverksamhet" = orgform = 'E-ORGFO'. "Aktiebolag" = orgform = 'AB-ORGFO'. "Handelsbolag" = orgform = 'HB-ORGFO'. "Kommanditbolag" = orgform = 'KB-ORGFO'. "Bostadsrättsförening" = orgform = 'BRF-ORGFO'. "Ekonomisk förening" = orgform = 'EK-ORGFO'. Matcha ALLTID hela koden inkl. -ORGFO-suffix, ALDRIG bara 'E' eller 'AB' — använd aldrig orgform för att söka bransch
 ${CRM_SEARCH_RULES}- Använd alltid LIMIT — om antal efterfrågas använd det antalet, annars LIMIT ${limit}
 - Inkludera ALLTID orgnr i SELECT ÄVEN NÄR användaren explicit bett om en enda annan kolumn — denna regel om att alltid lägga till orgnr vinner ALDRIG över, och går ALDRIG emot, en uttrycklig kolumnbegäran; den bara LÄGGER TILL orgnr som extra kolumn bredvid de begärda. T.ex. "visa endast kolumn postort" → SELECT orgnr, postort (inte SELECT *, inte bara SELECT postort)
 - Använd INTE tabellalias (FROM bolag b) om det inte finns en JOIN — referera direkt till kolumnnamn
@@ -218,6 +219,9 @@ ${schemaText}
 Exempel:
 Fråga: taxi i karlstad
 SQL: SELECT * FROM bolag WHERE ulow(postort) LIKE '%karlstad%' AND (ulow(sni_1_namn) LIKE '%taxi%' OR ulow(sni_2_namn) LIKE '%taxi%' OR ulow(sni_3_namn) LIKE '%taxi%' OR ulow(verksamhet) LIKE '%taxi%' OR ulow(orgnamn) LIKE '%taxi%') LIMIT ${limit};
+
+Fråga: enskild firma taxi karlstad
+SQL: SELECT * FROM bolag WHERE orgform = 'E-ORGFO' AND ulow(postort) LIKE '%karlstad%' AND (ulow(sni_1_namn) LIKE '%taxi%' OR ulow(sni_2_namn) LIKE '%taxi%' OR ulow(sni_3_namn) LIKE '%taxi%' OR ulow(verksamhet) LIKE '%taxi%' OR ulow(orgnamn) LIKE '%taxi%') LIMIT ${limit};
 
 Fråga: verkstad i stockholm med nyckeltal
 SQL: SELECT * FROM bolag WHERE ulow(postort) LIKE '%stockholm%' AND (ulow(verksamhet) LIKE '%verkstad%' OR ulow(orgnamn) LIKE '%verkstad%') AND nettoomsattning IS NOT NULL LIMIT ${limit};
@@ -305,6 +309,9 @@ SQL: SELECT * FROM bolag WHERE (ulow(verksamhet) LIKE '%verkstad%' OR ulow(orgna
 
 Fråga: aktiebolag i stockholms län med omsättning över 10 miljoner
 SQL: SELECT orgnr, orgnamn, sni_1_namn, nettoomsattning, medelantal_anstallda FROM bolag WHERE aktiv = 1 AND orgform = 'AB-ORGFO' AND sateslän = 'Stockholms län' AND nettoomsattning IS NOT NULL AND nettoomsattning > 10000000 ORDER BY nettoomsattning DESC LIMIT 200;
+
+Fråga: enskild firma taxi karlstad
+SQL: SELECT * FROM bolag WHERE orgform = 'E-ORGFO' AND ulow(postort) LIKE '%karlstad%' AND (ulow(sni_1_namn) LIKE '%taxi%' OR ulow(sni_2_namn) LIKE '%taxi%' OR ulow(sni_3_namn) LIKE '%taxi%' OR ulow(verksamhet) LIKE '%taxi%' OR ulow(orgnamn) LIKE '%taxi%') LIMIT 200;
 
 Fråga: visa bolag i örebro på karta
 SQL: SELECT orgnr, orgnamn, postort, gatuadress, lat, lon, postort_lat, postort_lon FROM bolag WHERE ulow(postort) LIKE '%örebro%' LIMIT 200;

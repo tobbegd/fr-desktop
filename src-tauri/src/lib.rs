@@ -348,8 +348,22 @@ fn register_ulow(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
         "ulow", 1,
         rusqlite::functions::FunctionFlags::SQLITE_UTF8 | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
         |ctx: &rusqlite::functions::Context| {
-            let s: String = ctx.get(0)?;
-            Ok(s.to_lowercase())
+            // Många kolumner AI-genererad SQL kör ulow() på (verksamhet,
+            // sni_1_namn, sateslän, ...) är NULL för en stor andel rader —
+            // särskilt vanligt för enskilda firmor som ofta saknar SNI-data.
+            // ctx.get::<String>(0) panikerar/felar på SQL NULL ("Invalid
+            // function parameter type Null at index 0"), så hantera NULL
+            // explicit och returnera NULL tillbaka (matchar SQL-semantik:
+            // LOWER(NULL) är också NULL i SQLite) istället för att låta
+            // hela frågan krascha.
+            let value = ctx.get_raw(0);
+            match value {
+                rusqlite::types::ValueRef::Null => Ok(None),
+                _ => {
+                    let s: String = ctx.get(0)?;
+                    Ok(Some(s.to_lowercase()))
+                }
+            }
         },
     )
 }

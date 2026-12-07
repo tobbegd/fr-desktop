@@ -34,6 +34,7 @@ export interface Prefs {
   editorFontSize: number;
   collapseSearch: boolean;
   pendingAiCalls: number;
+  columnMode: "kompakt" | "standard" | "alla";
 }
 
 const defaults: Prefs = {
@@ -63,6 +64,7 @@ const defaults: Prefs = {
   editorFontSize: 14,
   collapseSearch: true,
   pendingAiCalls: 0,
+  columnMode: "kompakt",
 };
 
 export async function loadPrefs(): Promise<Prefs> {

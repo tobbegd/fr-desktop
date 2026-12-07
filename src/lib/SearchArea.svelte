@@ -14,7 +14,7 @@
   import KartaPanel from "./KartaPanel.svelte";
   import { debug } from "$lib/debug.svelte";
   import { buildSmartPrompt, buildChatPrompt, APP_HELP_TEXT, type AiExpl } from "$lib/aiPrompt";
-  import { incrementPendingAiCalls } from "$lib/store";
+  import { incrementPendingAiCalls, loadPrefs, savePrefs } from "$lib/store";
   import { LAN_LIST } from "$lib/lan";
   import type { MenuItem } from "./MenuBar.svelte";
   import KontakterPanel from "./KontakterPanel.svelte";
@@ -363,6 +363,66 @@
   let excludedRows = $state(new Set<number>());
   let hiddenCols = $state(new Set<string>());
   let colFilters = $state<Record<string, string>>({});
+
+  // Kolumnläge (Kompakt/Standard/Alla) — styr vilka av de FAKTISKT
+  // returnerade kolumnerna som visas i resultattabellen. Påverkar ALDRIG
+  // vilken SQL som körs eller vilka kolumner servern/AI:n returnerar — om
+  // användaren uttryckligen bett om specifika kolumner (t.ex. "visa endast
+  // kolumn postort") innehåller result.columns bara dessa, och läget hittar
+  // då inget att gömma bland dem. Sparas i prefs, kommer ihåg mellan starter.
+  type ColumnMode = "kompakt" | "standard" | "alla";
+  let columnMode = $state<ColumnMode>("kompakt");
+  const COLUMN_MODE_ORDER: ColumnMode[] = ["kompakt", "standard", "alla"];
+  const COLUMN_MODE_LABELS: Record<ColumnMode, string> = { kompakt: "Kompakt", standard: "Standard", alla: "Alla" };
+
+  // Kompakt: det viktigaste för att identifiera/kontakta ett bolag.
+  const COMPACT_COLUMNS = new Set([
+    "orgnr", "orgnamn", "orgform", "postort", "gatuadress",
+    "webbadress", "email", "telefon",
+  ]);
+  // Standard: Kompakt + bransch/verksamhet/ekonomi/teknik — det mesta man
+  // filtrerar/säljer på, men inte kartkoordinater, SCB-interna koder eller
+  // råa SNI-nummer.
+  const STANDARD_COLUMNS = new Set([
+    ...COMPACT_COLUMNS,
+    "aktiv", "postnummer",
+    "sni_1_namn", "sni_2_namn", "verksamhet", "registreringsdatum",
+    "nettoomsattning", "arets_resultat", "medelantal_anstallda",
+    "web_platform", "mx_provider", "ns_provider", "har_kontakter",
+  ]);
+
+  function columnsForMode(mode: ColumnMode): Set<string> | null {
+    if (mode === "kompakt") return COMPACT_COLUMNS;
+    if (mode === "standard") return STANDARD_COLUMNS;
+    return null; // "alla" — ingen gömning
+  }
+
+  // Kolumner som ska gömmas för AKTUELLT läge, bland de kolumner som
+  // faktiskt finns i senaste resultatet. Lagd ovanpå manuellt gömda
+  // kolumner (hiddenCols) snarare än att skriva över dem.
+  const modeHiddenCols = $derived.by(() => {
+    if (!result) return new Set<string>();
+    const allowed = columnsForMode(columnMode);
+    if (!allowed) return new Set<string>();
+    return new Set(result.columns.filter(c => !allowed.has(c)));
+  });
+
+  function cycleColumnMode() {
+    const idx = COLUMN_MODE_ORDER.indexOf(columnMode);
+    columnMode = COLUMN_MODE_ORDER[(idx + 1) % COLUMN_MODE_ORDER.length];
+    savePrefs({ columnMode });
+  }
+  // Lysande outline per läge — grön (kompakt), gul (standard), ingen (alla).
+  const COLUMN_MODE_GLOW: Record<ColumnMode, string> = {
+    kompakt: "border-color: rgb(34 197 94); box-shadow: 0 0 6px 1px rgba(34, 197, 94, 0.6);",
+    standard: "border-color: rgb(250 204 21); box-shadow: 0 0 6px 1px rgba(250, 204, 21, 0.6);",
+    alla: "",
+  };
+  const COLUMN_MODE_DESC: Record<ColumnMode, string> = {
+    kompakt: "Kompakt — visar bara det viktigaste: orgnr, namn, bolagsform, adress, webb, email, telefon",
+    standard: "Standard — Kompakt plus bransch, verksamhet, ekonomi och teknik-signaler",
+    alla: "Alla — visar samtliga kolumner i resultatet, ingen gömning",
+  };
   let contextMenu = $state<{ x: number; y: number; rowIdx: number; cellValue?: string; url?: string } | null>(null);
   let nyckeltaPanel = $state<{ orgnr: string; orgnamn: string } | null>(null);
   let kontakterPanel = $state<{ orgnr: string; orgnamn: string } | null>(null);
@@ -388,7 +448,10 @@
     }
   }
 
-  onMount(() => { loadCrm(); });
+  onMount(() => {
+    loadCrm();
+    loadPrefs().then(p => { columnMode = p.columnMode; });
+  });
 
   async function setCrmStatus(orgnr: string, orgnamn: string, status: string) {
     await tauri("set_crm_status", { orgnr, orgnamn, status, notis: "", aterkomDatum: null });
@@ -1100,6 +1163,20 @@
           </div>
         </div>
 
+        <!-- Kolumnläge: Kompakt/Standard/Alla — till vänster om AI-sök -->
+        <div class="shrink-0 self-center">
+          <div class="relative group/tip">
+            <button
+              onclick={cycleColumnMode}
+              class="w-20 text-xs font-medium transition-colors cursor-pointer px-2 py-1.5 rounded border border-zinc-700 bg-zinc-900 text-zinc-400 hover:text-white hover:border-zinc-500"
+              style={COLUMN_MODE_GLOW[columnMode]}
+            >{COLUMN_MODE_LABELS[columnMode]}</button>
+            <span class="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-1.5 px-2 py-1 text-xs rounded bg-zinc-800 border border-zinc-700 text-zinc-300 w-56 opacity-0 group-hover/tip:opacity-100 transition-opacity delay-700 z-50">
+              {COLUMN_MODE_DESC[columnMode]}. Klicka för att växla läge.
+            </span>
+          </div>
+        </div>
+
         <!-- Mitten: textarea med mode-knappar ovan och snippets nedan -->
         <div class="relative w-[44%] group" onmouseenter={showNextTip}>
           <!-- Tab centrerad, smälter ihop med textareans kant -->
@@ -1544,7 +1621,7 @@
                   </span>
                 </th>
                 {#each result.columns as col}
-                  {#if !hiddenCols.has(col)}
+                  {#if !hiddenCols.has(col) && !modeHiddenCols.has(col)}
                   <th
                     class="group sticky top-0 px-3 py-2 font-medium whitespace-nowrap border-b border-zinc-800 z-10 select-none transition-colors
                       {sortKeys.some(k => k.col === col)
@@ -1638,7 +1715,7 @@
                     </span>
                   </td>
                   {#each result.columns as col, colIdx}
-                    {#if !hiddenCols.has(col)}
+                    {#if !hiddenCols.has(col) && !modeHiddenCols.has(col)}
                     {@const isOrgnrCol = col === "orgnr"}
                     {@const orgformIdx = isOrgnrCol ? result.columns.indexOf("orgform") : -1}
                     {@const isMaskedEnskild = isOrgnrCol && orgformIdx !== -1 && row[orgformIdx] === "E-ORGFO"}
