@@ -363,6 +363,11 @@
   let excludedRows = $state(new Set<number>());
   let hiddenCols = $state(new Set<string>());
   let colFilters = $state<Record<string, string>>({});
+  // Kolumner som läget (Kompakt/Standard) skulle gömma men användaren ändå
+  // bett om att visa igen via pill-klick. Nollställs när läget byts eller
+  // en ny sökning körs — annars skulle "visa igen"-val spöka kvar mellan
+  // helt orelaterade sökningar/lägen.
+  let modeShownOverride = $state(new Set<string>());
 
   // Kolumnläge (Kompakt/Standard/Alla) — styr vilka av de FAKTISKT
   // returnerade kolumnerna som visas i resultattabellen. Påverkar ALDRIG
@@ -404,18 +409,24 @@
     if (!result) return new Set<string>();
     const allowed = columnsForMode(columnMode);
     if (!allowed) return new Set<string>();
-    return new Set(result.columns.filter(c => !allowed.has(c)));
+    return new Set(result.columns.filter(c => !allowed.has(c) && !modeShownOverride.has(c)));
   });
 
   function cycleColumnMode() {
     const idx = COLUMN_MODE_ORDER.indexOf(columnMode);
     columnMode = COLUMN_MODE_ORDER[(idx + 1) % COLUMN_MODE_ORDER.length];
+    modeShownOverride = new Set();
     savePrefs({ columnMode });
   }
-  // Lysande outline per läge — grön (kompakt), gul (standard), ingen (alla).
-  const COLUMN_MODE_GLOW: Record<ColumnMode, string> = {
-    kompakt: "border-color: rgb(34 197 94); box-shadow: 0 0 6px 1px rgba(34, 197, 94, 0.6);",
-    standard: "border-color: rgb(250 204 21); box-shadow: 0 0 6px 1px rgba(250, 204, 21, 0.6);",
+  // Lysande text per läge — grön (kompakt), gul (standard), ingen (alla). Samma stil som Sök/Hjälp-tabben.
+  const COLUMN_MODE_TEXT_CLASS: Record<ColumnMode, string> = {
+    kompakt: "text-green-400",
+    standard: "text-yellow-400",
+    alla: "text-zinc-500 hover:text-zinc-300",
+  };
+  const COLUMN_MODE_TEXT_GLOW: Record<ColumnMode, string> = {
+    kompakt: "text-shadow: 0 0 8px #00ff88",
+    standard: "text-shadow: 0 0 8px #fbbf24",
     alla: "",
   };
   const COLUMN_MODE_DESC: Record<ColumnMode, string> = {
@@ -997,6 +1008,7 @@
     if (resetSort) sortKeys = [];
     colFilters = {};
     hiddenCols = new Set();
+    modeShownOverride = new Set();
     try {
       result = await tauri<{ columns: string[]; rows: unknown[][]; truncated: boolean }>(
         "query_db",
@@ -1142,7 +1154,7 @@
     <div class="px-3 pt-12 pb-5">
       <div class="flex items-center gap-2">
         <!-- Vänster: historik (SQL-läge) / tom (chat-läge) — fast höjd för stabil layout -->
-        <div class="flex-1 min-w-0 flex flex-col gap-0.5 h-[80px] pr-2">
+        <div class="flex-1 min-w-0 flex flex-col gap-0.5 h-[80px] pr-24">
           {#if aiMode === 'sql' && aiQueryHistory.length > 0}
             <p class="text-[9px] uppercase tracking-wide text-zinc-600 shrink-0 select-none">Historik</p>
           {/if}
@@ -1160,20 +1172,6 @@
               </div>
             {/each}
             {/if}
-          </div>
-        </div>
-
-        <!-- Kolumnläge: Kompakt/Standard/Alla — till vänster om AI-sök -->
-        <div class="shrink-0 self-center">
-          <div class="relative group/tip">
-            <button
-              onclick={cycleColumnMode}
-              class="w-20 text-xs font-medium transition-colors cursor-pointer px-2 py-1.5 rounded border border-zinc-700 bg-zinc-900 text-zinc-400 hover:text-white hover:border-zinc-500"
-              style={COLUMN_MODE_GLOW[columnMode]}
-            >{COLUMN_MODE_LABELS[columnMode]}</button>
-            <span class="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-1.5 px-2 py-1 text-xs rounded bg-zinc-800 border border-zinc-700 text-zinc-300 w-56 opacity-0 group-hover/tip:opacity-100 transition-opacity delay-700 z-50">
-              {COLUMN_MODE_DESC[columnMode]}. Klicka för att växla läge.
-            </span>
           </div>
         </div>
 
@@ -1206,7 +1204,19 @@
               </div>
             </div>
           </div>
-          <div class="ai-glow-wrapper" class:ai-thinking={aiRunning}>
+          <div class="relative">
+            <!-- Kolumnläge: Kompakt/Standard/Alla — tab fäst mot vänsterkanten, som Sök/Hjälp ovan -->
+            <div class="group/tip absolute left-0 top-1/2 -translate-x-full -translate-y-1/2 z-10">
+              <button
+                onclick={cycleColumnMode}
+                class="column-mode-tab rounded-l-sm px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer {COLUMN_MODE_TEXT_CLASS[columnMode]}"
+                style={COLUMN_MODE_TEXT_GLOW[columnMode]}
+              >{COLUMN_MODE_LABELS[columnMode]}</button>
+              <span class="pointer-events-none absolute right-full top-1/2 -translate-y-1/2 mr-1.5 px-2 py-1 text-xs rounded bg-zinc-800 border border-zinc-700 text-zinc-300 w-56 whitespace-normal opacity-0 group-hover/tip:opacity-100 transition-opacity delay-700 z-50">
+                {COLUMN_MODE_DESC[columnMode]}. Klicka för att växla läge.
+              </span>
+            </div>
+            <div class="ai-glow-wrapper" class:ai-thinking={aiRunning}>
             <textarea
               bind:this={aiInput}
               bind:value={aiQuery}
@@ -1222,6 +1232,7 @@
               }}
               oninput={(e) => { if (!(e.target as HTMLTextAreaElement).value) aiInfo = ""; quickSaveActive = false; resizeAiInput(); }}
             ></textarea>
+            </div>
           </div>
           <!-- Center: snabbspara (efter AI-sökning), annars snippets-toggle -->
           {#if !showSqlEditor && aiMode !== 'chat'}
@@ -1546,7 +1557,7 @@
         {/if}
 
         <!-- Gömda kolumner -->
-        {#if hiddenCols.size > 0}
+        {#if hiddenCols.size > 0 || modeHiddenCols.size > 0}
           <div class="shrink-0 flex items-center gap-1 px-3 py-1 border-b border-zinc-800 flex-wrap">
             <span class="text-xs text-zinc-600 mr-1">Gömda:</span>
             {#each [...hiddenCols] as col}
@@ -1554,6 +1565,13 @@
                 onclick={() => { hiddenCols = new Set([...hiddenCols].filter(c => c !== col)); }}
                 class="px-1.5 py-0.5 text-xs rounded border border-zinc-700 bg-zinc-800/60 text-zinc-400 hover:text-white hover:border-zinc-500 cursor-pointer transition-colors"
                 title="Visa kolumn"
+              >{col}</button>
+            {/each}
+            {#each [...modeHiddenCols] as col}
+              <button
+                onclick={() => { modeShownOverride = new Set([...modeShownOverride, col]); }}
+                class="px-1.5 py-0.5 text-xs rounded border border-dashed border-zinc-700 bg-zinc-800/60 text-zinc-500 hover:text-white hover:border-zinc-500 cursor-pointer transition-colors"
+                title="Visa kolumn (gömd av kolumnläget {COLUMN_MODE_LABELS[columnMode]})"
               >{col}</button>
             {/each}
           </div>
@@ -2162,6 +2180,12 @@
 
   .ai-tab {
     background: rgb(63 63 70); /* zinc-700 */
+  }
+  .column-mode-tab {
+    background: rgb(24 24 27); /* zinc-900 */
+  }
+  .column-mode-tab:hover {
+    background: rgb(39 39 42); /* zinc-800 */
   }
   .ai-tab.ai-focused:not(.ai-thinking) {
     background: rgb(113 113 122); /* zinc-500 */
