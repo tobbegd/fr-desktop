@@ -1639,12 +1639,17 @@
                   </td>
                   {#each result.columns as col, colIdx}
                     {#if !hiddenCols.has(col)}
+                    {@const isOrgnrCol = col === "orgnr"}
+                    {@const orgformIdx = isOrgnrCol ? result.columns.indexOf("orgform") : -1}
+                    {@const isMaskedEnskild = isOrgnrCol && orgformIdx !== -1 && row[orgformIdx] === "E-ORGFO"}
                     <td class="px-3 py-1.5 whitespace-nowrap max-w-xs truncate text-zinc-300"
                       oncontextmenu={(e) => { e.stopPropagation(); openContextMenu(e, i, row[colIdx] !== null && row[colIdx] !== undefined ? String(row[colIdx]) : undefined); }}
                       ondblclick={(e) => { e.stopPropagation(); if (row[colIdx] !== null && row[colIdx] !== undefined) { const v = String(row[colIdx]); navigator.clipboard.writeText(v); flashCopied(v); } }}
                     >
                       {#if row[colIdx] === null}
                         <span class="text-zinc-600">NULL</span>
+                      {:else if isMaskedEnskild}
+                        <span class="text-zinc-500" title="Enskild firma — organisationsnumret visas inte av integritetsskäl (motsvarar ägarens personnummer)">**********</span>
                       {:else}
                         {String(row[colIdx])}
                       {/if}
