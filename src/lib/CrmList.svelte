@@ -38,6 +38,22 @@
   let loading = $state(true);
   let statusFilter = $state<string>("alla");
   let sok = $state("");
+  let statusDropdownOpen = $state(false);
+  let statusTriggerEl = $state<HTMLButtonElement | null>(null);
+  let statusDropdownPos = $state<{ x: number; y: number } | null>(null);
+  const STATUS_FILTER_OPTIONS: { value: string; label: string }[] = [
+    { value: "alla", label: "Alla statusar" },
+    { value: "het", label: "Het" },
+    { value: "kall", label: "Kall" },
+    { value: "aterkom", label: "Återkomst senare" },
+  ];
+  function toggleStatusDropdown() {
+    if (!statusDropdownOpen && statusTriggerEl) {
+      const r = statusTriggerEl.getBoundingClientRect();
+      statusDropdownPos = { x: r.left, y: r.bottom + 4 };
+    }
+    statusDropdownOpen = !statusDropdownOpen;
+  }
 
   function todayIso(): string {
     return new Date().toISOString().slice(0, 10);
@@ -94,15 +110,15 @@
       </p>
     </div>
     <div class="ml-auto flex items-center gap-2">
-      <select
-        bind:value={statusFilter}
-        class="bg-zinc-900 border border-zinc-800 rounded px-2 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-zinc-600 cursor-pointer"
+      <button
+        type="button"
+        bind:this={statusTriggerEl}
+        onclick={toggleStatusDropdown}
+        class="flex items-center gap-1.5 bg-zinc-800 border border-zinc-800 rounded px-2 py-1.5 text-xs text-zinc-200 hover:bg-zinc-700 focus:outline-none focus:border-zinc-600 cursor-pointer transition-colors"
       >
-        <option value="alla">Alla statusar</option>
-        <option value="het">Het</option>
-        <option value="kall">Kall</option>
-        <option value="aterkom">Återkomst senare</option>
-      </select>
+        <span>{STATUS_FILTER_OPTIONS.find(o => o.value === statusFilter)?.label ?? "Alla statusar"}</span>
+        <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="transition-transform {statusDropdownOpen ? 'rotate-180' : ''}"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
       <input
         bind:value={sok}
         placeholder="Sök..."
@@ -160,3 +176,22 @@
     {/if}
   </div>
 </div>
+
+<svelte:window onkeydown={(e) => { if (e.key === "Escape" && statusDropdownOpen) statusDropdownOpen = false; }} />
+
+{#if statusDropdownOpen && statusDropdownPos}
+  <div class="fixed inset-0 z-40" onclick={() => statusDropdownOpen = false}></div>
+  <div
+    class="fixed z-50 w-40 rounded-md border border-zinc-700 bg-zinc-800 shadow-xl py-1"
+    style="left:{statusDropdownPos.x}px; top:{statusDropdownPos.y}px;"
+  >
+    {#each STATUS_FILTER_OPTIONS as { value, label }}
+      <button
+        type="button"
+        onclick={() => { statusFilter = value; statusDropdownOpen = false; }}
+        class="w-full text-left px-2.5 py-1.5 text-xs transition-colors cursor-pointer
+          {statusFilter === value ? 'bg-zinc-700 text-white' : 'text-zinc-200 hover:bg-zinc-700'}"
+      >{label}</button>
+    {/each}
+  </div>
+{/if}

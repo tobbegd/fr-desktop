@@ -168,6 +168,20 @@
   let nyttVarde = $state("");
   let nyTyp = $state<"telefon" | "email">("telefon");
   let kontaktBusy = $state(false);
+  let nyTypDropdownOpen = $state(false);
+  let nyTypTriggerEl = $state<HTMLButtonElement | null>(null);
+  let nyTypDropdownPos = $state<{ x: number; y: number } | null>(null);
+  const NY_TYP_OPTIONS: { value: "telefon" | "email"; label: string }[] = [
+    { value: "telefon", label: "Tel" },
+    { value: "email", label: "Email" },
+  ];
+  function toggleNyTypDropdown() {
+    if (!nyTypDropdownOpen && nyTypTriggerEl) {
+      const r = nyTypTriggerEl.getBoundingClientRect();
+      nyTypDropdownPos = { x: r.left, y: r.bottom + 4 };
+    }
+    nyTypDropdownOpen = !nyTypDropdownOpen;
+  }
 
   async function laddaEgnaKontakter() {
     if (!current) return;
@@ -277,6 +291,7 @@
   }
 
   function onKeyDown(e: KeyboardEvent) {
+    if (e.key === "Escape" && nyTypDropdownOpen) { nyTypDropdownOpen = false; return; }
     if (mode !== "edit") return;
     // Inte när man skriver i notis/kontakt-fält — bara global bläddring.
     const tag = (e.target as HTMLElement)?.tagName;
@@ -413,13 +428,15 @@
             </div>
           {/if}
           <div class="flex gap-1.5">
-            <select
-              bind:value={nyTyp}
-              class="bg-zinc-950 border border-zinc-700 rounded px-1.5 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-zinc-500 cursor-pointer"
+            <button
+              type="button"
+              bind:this={nyTypTriggerEl}
+              onclick={toggleNyTypDropdown}
+              class="flex items-center gap-1 bg-zinc-950 border border-zinc-700 rounded px-1.5 py-1.5 text-xs text-zinc-200 hover:border-zinc-500 focus:outline-none cursor-pointer transition-colors"
             >
-              <option value="telefon">Tel</option>
-              <option value="email">Email</option>
-            </select>
+              <span>{NY_TYP_OPTIONS.find(o => o.value === nyTyp)?.label ?? "Tel"}</span>
+              <svg xmlns="http://www.w3.org/2000/svg" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="transition-transform {nyTypDropdownOpen ? 'rotate-180' : ''}"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
             <input
               bind:value={nyttVarde}
               placeholder={nyTyp === "telefon" ? "Telefonnummer..." : "E-postadress..."}
@@ -488,3 +505,20 @@
     {/if}
   {/if}
 </Modal>
+
+{#if nyTypDropdownOpen && nyTypDropdownPos}
+  <div class="fixed inset-0 z-[60]" onclick={() => nyTypDropdownOpen = false}></div>
+  <div
+    class="fixed z-[70] w-24 rounded-md border border-zinc-700 bg-zinc-800 shadow-xl py-1"
+    style="left:{nyTypDropdownPos.x}px; top:{nyTypDropdownPos.y}px;"
+  >
+    {#each NY_TYP_OPTIONS as { value, label }}
+      <button
+        type="button"
+        onclick={() => { nyTyp = value; nyTypDropdownOpen = false; }}
+        class="w-full text-left px-2.5 py-1.5 text-xs transition-colors cursor-pointer
+          {nyTyp === value ? 'bg-zinc-700 text-white' : 'text-zinc-200 hover:bg-zinc-700'}"
+      >{label}</button>
+    {/each}
+  </div>
+{/if}
