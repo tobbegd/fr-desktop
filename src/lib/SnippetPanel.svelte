@@ -24,6 +24,7 @@
     { id: "pre_10", name: "Exporterande bolag", sql: "SELECT orgnr, orgnamn, export_import, telefon, email, postort\nFROM bolag\nWHERE export_import = '2'\nLIMIT 100" },
     { id: "pre_6", name: "Årsredovisningar senaste år", sql: "SELECT b.orgnamn, a.rakenskapsar_slut, a.nettoomsattning,\n       a.arets_resultat, a.medelantal_anstallda\nFROM arsredovisningar a\nJOIN bolag b ON b.orgnr = a.orgnr\nORDER BY a.rakenskapsar_slut DESC\nLIMIT 100" },
     { id: "pre_7", name: "Visa tabeller", sql: "SELECT name\nFROM sqlite_master\nWHERE type='table'\nORDER BY name" },
+    { id: "pre_13", name: "Bil Karlstad, email, ej reklamspärr", sql: "SELECT orgnr, email\nFROM bolag\nWHERE ulow(postort) LIKE '%karlstad%'\n  AND (ulow(sni_1_namn) LIKE '%bil%' OR ulow(sni_2_namn) LIKE '%bil%' OR ulow(sni_3_namn) LIKE '%bil%' OR ulow(verksamhet) LIKE '%bil%' OR ulow(orgnamn) LIKE '%bil%')\n  AND email IS NOT NULL AND email != ''\n  AND reklamsparr = '1'\nLIMIT 200" },
   ];
 
   let tabs = $state<Tab[]>([]);

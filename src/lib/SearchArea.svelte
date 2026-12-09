@@ -1218,8 +1218,13 @@
     <!-- AI-fält -->
     <div class="px-3 pt-12 pb-5">
       <div class="flex items-center gap-2">
-        <!-- Vänster: historik (SQL-läge) / tom (chat-läge) — fast höjd för stabil layout -->
-        <div class="flex-1 min-w-0 flex flex-col gap-0.5 h-[80px] pr-24">
+        <!-- Vänster: historik (SQL-läge) / tom (chat-läge) — fast höjd för stabil layout.
+             pr-40 (inte bara pr-24) kompenserar för mitten-kolumnens -ml-32 nedan, så
+             Kompakt-knappen får samma ~96px luft till historikraderna som innan den
+             flyttades närmare för att centrera AI-sökfältet. mask-image tonar texten
+             innan högerkanten som extra skydd på smala fönster där luften krymper. -->
+        <div class="flex-1 min-w-0 flex flex-col gap-0.5 h-[104px] pr-40"
+          style="-webkit-mask-image: linear-gradient(to right, black 0%, black 80%, transparent 100%); mask-image: linear-gradient(to right, black 0%, black 80%, transparent 100%)">
           {#if aiMode === 'sql' && aiQueryHistory.length > 0}
             <p class="text-[9px] uppercase tracking-wide text-zinc-600 shrink-0 select-none">Historik</p>
           {/if}
@@ -1241,10 +1246,13 @@
         </div>
 
         <!-- Mitten: textarea med mode-knappar ovan och snippets nedan.
-             -ml-16 kompenserar Kompaktknappens absolut-positionerade bredd
+             -ml-32 kompenserar Kompaktknappens absolut-positionerade bredd
              (sticker ut åt vänster, ingen motsvarighet åt höger) så boxen
-             förblir visuellt centrerad som innan knappen fanns. -->
-        <div class="relative w-[44%] group -ml-16" onmouseenter={showNextTip}>
+             förblir visuellt centrerad som innan knappen fanns. Måste matcha
+             historik-kolumnens pr-40 ovanför (skillnad mot bas-pr-24 = 64px,
+             dvs dubbla -ml-16) — annars glider AI-fältet isär från tips-raden
+             under (som har kvar -ml-16, den korrekta referensen). -->
+        <div class="relative w-[44%] group -ml-32" onmouseenter={showNextTip}>
           <!-- Tab centrerad, smälter ihop med textareans kant -->
           <div class="ai-tab absolute left-1/2 -translate-x-1/2 z-10 rounded-t-md"
             class:ai-thinking={aiRunning}
@@ -2348,6 +2356,12 @@
   .ai-glow-wrapper.ai-thinking {
     background: transparent;
     animation: ai-pulse-shadow 2s ease-in-out infinite;
+    /* Kompaktknappen sitter direkt till vänster med z-10 — utan detta
+       skär dess ogenomskinliga kant av den pulserande box-shadow-glowen
+       (som annars bleder ut ~20-30px och inte klipps av overflow:hidden).
+       Höj bara stackningsordningen medan AI:n tänker, så glowen målas
+       över knappen istället för att klippas bakom den. */
+    z-index: 20;
   }
   .ai-glow-wrapper.ai-thinking::before {
     content: '';

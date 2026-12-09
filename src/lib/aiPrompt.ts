@@ -62,6 +62,7 @@ Regler:
 - Om användaren anger en SPECIFIK SNI-kod (t.ex. "SNI 62", "SNI-kod 62010") — sni_1/sni_2/sni_3 lagras som SCB:s fullständiga 5-siffriga kod (t.ex. "62010"), ALDRIG bara "62". Matcha därför med LIKE på kodens PREFIX, inte med likhet, och OR mot alla tre kodkolumner: (sni_1 LIKE '62%' OR sni_2 LIKE '62%' OR sni_3 LIKE '62%'). Om användaren ger en fullständig 5-siffrig kod, använd ändå LIKE med prefix (sni_1 LIKE '62010%') snarare än exakt likhet, eftersom formatering kan variera. Ett bolags bransch kan ligga som sekundär eller tertiär kod även om den inte är primär, och det bolaget ska ändå räknas med
 - För verksamhetstyp: sök ALLTID i ALLA fem kolumner med OR: sni_1_namn, sni_2_namn, sni_3_namn, verksamhet, orgnamn — detta är OBLIGATORISKT, hoppa aldrig över verksamhet eller orgnamn även om sni-termerna verkar täcka frågan. Många bolag har branschen BARA i orgnamn eller verksamhet och saknar rätt SNI-kod
 - orgform är bolagsform, lagrad som Bolagsverkets kod med -ORGFO-suffix — använd aldrig orgform för att söka bransch. "Enskild firma"/"enskild näringsidkare"/"enskild näringsverksamhet" = orgform = 'E-ORGFO'. "Aktiebolag" = orgform = 'AB-ORGFO'. "Handelsbolag" = orgform = 'HB-ORGFO'. Matcha ALLTID hela koden inkl. -ORGFO-suffix
+- reklamsparr är SCB:s råkod, lagrad som TEXT '1'/'2'/tomt — INTE 'J'/'N'. '1' = bolaget tar emot reklam (EJ spärrat). '2' = bolaget har frånsagt sig reklam (spärrat). Tomt/NULL = okänt. "Reklamspärrade"/"har reklamspärr"/"frånsagt sig reklam" = reklamsparr = '2'. "Tar emot reklam"/"ingen reklamspärr" = reklamsparr = '1'
 - Använd alltid LIMIT — om antal efterfrågas, använd det antalet, annars LIMIT 200 (kan överskridas av användaren)
 - Inkludera ALLTID orgnr i SELECT ÄVEN NÄR användaren explicit bett om en enda annan kolumn — denna regel om att alltid lägga till orgnr vinner ALDRIG över, och går ALDRIG emot, en uttrycklig kolumnbegäran (t.ex. "visa endast kolumn postort"); den bara LÄGGER TILL orgnr som extra kolumn bredvid de begärda, oavsett om det är en eller flera
 - bolag har redan kolumnen webbadress — JOIN:a INTE webbplatser-tabellen för webbadress
@@ -179,6 +180,7 @@ Viktiga fakta om databasen:
 - Kolumnerna telefon, email, webbadress, nettoomsattning, arets_resultat, eget_kapital finns DIREKT i bolag-tabellen — ingen JOIN behövs
 - JOIN med arsredovisningar behövs BARA om användaren vill ha historik för flera år
 - Sök text med ulow(kolumn) LIKE — aldrig LOWER()
+- reklamsparr är SCB:s råkod ('1'/'2'/tomt, INTE 'J'/'N'): '1' = tar emot reklam (ej spärrat), '2' = har frånsagt sig reklam (spärrat)
 ${sqlContext}${historyText}
 Användare: ${question}`;
 }
@@ -205,6 +207,7 @@ Viktiga regler:
 - "Med nyckeltal" = nettoomsattning IS NOT NULL
 - "Scrapad data"/"kontaktdata"/"scrapad kontaktdata"/"har kontakter" syftar på kolumnen har_kontakter (1 = bolaget har webbscrapade kontakter: namngivna personer, mailboxar eller sociala länkar) — filtrera med har_kontakter = 1. Blanda ALDRIG ihop detta med webbadress/email/telefon IS NOT NULL, det är en annan, mer specifik datakälla
 - orgform är bolagsform, lagrad som Bolagsverkets kod med -ORGFO-suffix. "Enskild firma"/"enskild näringsidkare"/"enskild näringsverksamhet" = orgform = 'E-ORGFO'. "Aktiebolag" = orgform = 'AB-ORGFO'. "Handelsbolag" = orgform = 'HB-ORGFO'. "Kommanditbolag" = orgform = 'KB-ORGFO'. "Bostadsrättsförening" = orgform = 'BRF-ORGFO'. "Ekonomisk förening" = orgform = 'EK-ORGFO'. Matcha ALLTID hela koden inkl. -ORGFO-suffix, ALDRIG bara 'E' eller 'AB' — använd aldrig orgform för att söka bransch
+- reklamsparr är SCB:s råkod, lagrad som TEXT '1'/'2'/tomt — INTE 'J'/'N'. '1' = bolaget tar emot reklam (EJ spärrat). '2' = bolaget har frånsagt sig reklam (spärrat). Tomt/NULL = okänt. "Reklamspärrade"/"har reklamspärr"/"frånsagt sig reklam" = reklamsparr = '2'. "Tar emot reklam"/"ingen reklamspärr" = reklamsparr = '1'
 ${CRM_SEARCH_RULES}- Använd alltid LIMIT — om antal efterfrågas använd det antalet, annars LIMIT ${limit}
 - Inkludera ALLTID orgnr i SELECT ÄVEN NÄR användaren explicit bett om en enda annan kolumn — denna regel om att alltid lägga till orgnr vinner ALDRIG över, och går ALDRIG emot, en uttrycklig kolumnbegäran; den bara LÄGGER TILL orgnr som extra kolumn bredvid de begärda. T.ex. "visa endast kolumn postort" → SELECT orgnr, postort (inte SELECT *, inte bara SELECT postort)
 - Använd INTE tabellalias (FROM bolag b) om det inte finns en JOIN — referera direkt till kolumnnamn
