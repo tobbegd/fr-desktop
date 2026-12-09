@@ -19,6 +19,8 @@
   import CrmManager from "$lib/CrmManager.svelte";
   import CrmNotis from "$lib/CrmNotis.svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
+  import { helpMode } from "$lib/helpMode.svelte";
+  import HelpPoint from "$lib/HelpPoint.svelte";
 
   type View = "auth" | "main" | "settings" | "mail" | "demo-expired";
   let prevView = $state<View>("auth");
@@ -105,6 +107,11 @@
     appearance.tableFontSize = p.tableFontSize ?? 12;
     appearance.editorFontSize = p.editorFontSize ?? 14;
     appearance.collapseSearch = p.collapseSearch ?? true;
+
+    if (!p.helpSeen) {
+      helpMode.active = true;
+      savePrefs({ helpSeen: true });
+    }
 
     if (p.apiKey) {
       view = "main";
@@ -428,6 +435,7 @@
         { label: "Dokumentation", action: () => {}, disabled: true },
         { separator: true },
         { label: "Öppna AI-hjälp", action: () => searchArea?.triggerHelp() },
+        { label: helpMode.active ? "Dölj hjälpnummer" : "Visa hjälpnummer", action: () => helpMode.toggle() },
         { separator: true },
         { label: "Support", action: () => openUrl("https://foretagsdatabas.se") },
       ],
@@ -515,11 +523,14 @@
   <div class="flex flex-col h-screen bg-zinc-950 text-white">
     <!-- Topmeny -->
     <header class="relative h-10 flex items-center justify-between px-2 border-b border-zinc-800 shrink-0">
-      <MenuBar menus={appMenus} />
+      <HelpPoint number={1} text="Här hittar du alla funktioner: inställningar, åtgärder på sökresultat, karta, mailutskick, CRM och hjälp." class="relative self-stretch flex" tooltipAlign="right" badgeCorner="tr" badgeInset={true}>
+        <MenuBar menus={appMenus} />
+      </HelpPoint>
 
 
       <span class="text-xs text-zinc-500 flex items-center gap-2 px-2">
         {#if isOnline === true && apiKey}
+          <HelpPoint number={2} text="Öppna CRM för att hantera kontakter och återkomster." tooltipAlign="right">
           <button
             onclick={() => { showCrmManager = true; crmManagerInitial = []; }}
             class="relative text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer mr-2"
@@ -534,6 +545,8 @@
               <span class="absolute -top-1.5 -right-2 min-w-[14px] h-[14px] px-0.5 flex items-center justify-center bg-amber-500 text-zinc-950 text-[9px] font-bold rounded-full leading-none">{crmForfallna}</span>
             {/if}
           </button>
+          </HelpPoint>
+          <HelpPoint number={3} text="Meddelanden från oss, t.ex. svar på frågor du skickat in." tooltipAlign="right">
           <button
             onclick={() => showMessagesPanel = !showMessagesPanel}
             class="relative text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
@@ -547,6 +560,7 @@
               <span class="absolute -top-1 -right-1 w-2 h-2 bg-blue-500 rounded-full"></span>
             {/if}
           </button>
+          </HelpPoint>
         {/if}
         {email}
         {#if isOnline === true}

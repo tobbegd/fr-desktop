@@ -20,6 +20,7 @@
   import KontakterPanel from "./KontakterPanel.svelte";
   import CrmManager from "./CrmManager.svelte";
   import DashboardPanel from "./DashboardPanel.svelte";
+  import HelpPoint from "$lib/HelpPoint.svelte";
 
   type Props = {
     dbPath: string;
@@ -1175,14 +1176,18 @@
           </div>
         </div>
 
-        <!-- Mitten: textarea med mode-knappar ovan och snippets nedan -->
-        <div class="relative w-[44%] group" onmouseenter={showNextTip}>
+        <!-- Mitten: textarea med mode-knappar ovan och snippets nedan.
+             -ml-16 kompenserar Kompaktknappens absolut-positionerade bredd
+             (sticker ut åt vänster, ingen motsvarighet åt höger) så boxen
+             förblir visuellt centrerad som innan knappen fanns. -->
+        <div class="relative w-[44%] group -ml-16" onmouseenter={showNextTip}>
           <!-- Tab centrerad, smälter ihop med textareans kant -->
           <div class="ai-tab absolute left-1/2 -translate-x-1/2 z-10 rounded-t-md"
             class:ai-thinking={aiRunning}
             class:ai-focused={aiInputFocused}
             style="bottom: calc(100% + 2px); margin-bottom: -4px; padding: 2px 2px 0 2px;">
             <div class="flex items-center gap-0 bg-zinc-900 rounded-t-sm relative z-[1]">
+              <HelpPoint number={4} text="Skriv vad du letar efter i vanlig text, t.ex. 'restauranger i Göteborg med email'. AI:n bygger sökningen åt dig." tooltipAlign="center" badgeInset={true}>
               <div class="relative group/tip">
                 <button
                   onclick={() => switchMode('sql')}
@@ -1192,7 +1197,9 @@
                 >Sök</button>
                 <span class="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-1.5 px-2 py-1 text-xs rounded bg-zinc-800 border border-zinc-700 text-zinc-300 whitespace-nowrap opacity-0 group-hover/tip:opacity-100 transition-opacity delay-700 z-50">ctrl+space → växla mellan sök och chat läge</span>
               </div>
+              </HelpPoint>
               <span class="text-zinc-700 text-xs select-none">|</span>
+              <HelpPoint number={5} text="Växla hit för att prata med AI:n om din sökning eller databasen — eller fråga om hjälp direkt." tooltipAlign="center" badgeInset={true}>
               <div class="relative group/tip">
                 <button
                   onclick={() => switchMode('chat')}
@@ -1202,11 +1209,12 @@
                 >Hjälp</button>
                 <span class="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-1.5 px-2 py-1 text-xs rounded bg-zinc-800 border border-zinc-700 text-zinc-300 whitespace-nowrap opacity-0 group-hover/tip:opacity-100 transition-opacity delay-700 z-50">ctrl+space → växla mellan sök och chat läge</span>
               </div>
+              </HelpPoint>
             </div>
           </div>
           <div class="relative">
             <!-- Kolumnläge: Kompakt/Standard/Alla — tab fäst mot vänsterkanten, som Sök/Hjälp ovan -->
-            <div class="group/tip absolute left-0 top-1/2 -translate-x-full -translate-y-1/2 z-10">
+            <HelpPoint number={8} text="Styr hur många kolumner som visas i resultattabellen. Kompakt visar bara det viktigaste, Alla visar samtliga kolumner." tooltipAlign="right" badgeCorner="tl" badgeInset={true} class="group/tip absolute left-0 top-1/2 -translate-x-full -translate-y-1/2 z-10">
               <button
                 onclick={cycleColumnMode}
                 class="column-mode-tab rounded-l-sm px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer {COLUMN_MODE_TEXT_CLASS[columnMode]}"
@@ -1215,7 +1223,7 @@
               <span class="pointer-events-none absolute right-full top-1/2 -translate-y-1/2 mr-1.5 px-2 py-1 text-xs rounded bg-zinc-800 border border-zinc-700 text-zinc-300 w-56 whitespace-normal opacity-0 group-hover/tip:opacity-100 transition-opacity delay-700 z-50">
                 {COLUMN_MODE_DESC[columnMode]}. Klicka för att växla läge.
               </span>
-            </div>
+            </HelpPoint>
             <div class="ai-glow-wrapper" class:ai-thinking={aiRunning}>
             <textarea
               bind:this={aiInput}
@@ -1273,6 +1281,7 @@
         <!-- Höger: offset + limit-väljare (bara i sök-läge) -->
         <div class="flex-1 flex flex-col items-start gap-1.5 pt-1 pl-2">
           {#if aiMode === 'sql'}
+          <HelpPoint number={6} text="Styr hur många träffar du får, var i listan du börjar, och filtrera på län." class="relative flex flex-col gap-1.5" tooltipAlign="left" badgeCorner="tl" badgeInset={true}>
           <div class="flex items-center gap-2">
             <label
               class="flex items-center gap-1.5 text-xs text-zinc-600 hover:text-zinc-400 transition-colors"
@@ -1339,6 +1348,7 @@
             </label>
 
             <!-- Schema -->
+            <HelpPoint number={7} text="Se alla kolumner/fält som går att söka på i databasen." tooltipAlign="right" badgeCorner="tr" badgeInset={true}>
             <button
               type="button"
               bind:this={schemaTriggerEl}
@@ -1349,7 +1359,9 @@
               <span>Schema</span>
               <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="transition-transform {showSchema ? 'rotate-180' : ''}"><path d="M6 9l6 6 6-6"/></svg>
             </button>
+            </HelpPoint>
           </div>
+          </HelpPoint>
           {/if}
         </div>
       </div>
@@ -1364,7 +1376,7 @@
       {/if}
       <div class="flex items-center gap-2 mt-2">
         <div class="flex-1 pr-24"></div>
-        <div class="w-[44%] h-10 flex items-start justify-between gap-2 px-1">
+        <div class="w-[44%] h-10 flex items-start justify-between gap-2 px-1 -ml-16">
           {#if tipsDismissed}
             <div class="flex-1"></div>
             <button

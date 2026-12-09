@@ -35,6 +35,7 @@ export interface Prefs {
   collapseSearch: boolean;
   pendingAiCalls: number;
   columnMode: "kompakt" | "standard" | "alla";
+  helpSeen: boolean;
 }
 
 const defaults: Prefs = {
@@ -65,6 +66,7 @@ const defaults: Prefs = {
   collapseSearch: true,
   pendingAiCalls: 0,
   columnMode: "kompakt",
+  helpSeen: false,
 };
 
 export async function loadPrefs(): Promise<Prefs> {
