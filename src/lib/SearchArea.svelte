@@ -407,8 +407,13 @@
   // Kolumner som ska gömmas för AKTUELLT läge, bland de kolumner som
   // faktiskt finns i senaste resultatet. Lagd ovanpå manuellt gömda
   // kolumner (hiddenCols) snarare än att skriva över dem.
+  // Om frågan uttryckligen valt specifika kolumner (SELECT kol1, kol2, ...
+  // istället för SELECT *) ska kolumnläget inte gömma NÅGON av dem — annars
+  // kan t.ex. "visa endast kolumn sateslän" ändå osynligt gömma just den
+  // kolumnen om den inte ingår i Kompakt/Standard-listan.
+  const hasExplicitColumnList = $derived(!/^\s*SELECT\s+(DISTINCT\s+)?\*/i.test(sqlQuery));
   const modeHiddenCols = $derived.by(() => {
-    if (!result) return new Set<string>();
+    if (!result || hasExplicitColumnList) return new Set<string>();
     const allowed = columnsForMode(columnMode);
     if (!allowed) return new Set<string>();
     return new Set(result.columns.filter(c => !allowed.has(c) && !modeShownOverride.has(c)));
