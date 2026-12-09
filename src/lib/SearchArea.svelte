@@ -359,6 +359,7 @@
   const pageSizes = [200, 400, 800];
 
   let selectedRows = $state(new Set<number>());
+  let hiddenColsExpanded = $state(false);
   let dragging = $state(false);
   let dragAdding = $state(true);
   let excludedRows = $state(new Set<number>());
@@ -1577,24 +1578,67 @@
           </p>
         {/if}
 
-        <!-- Gömda kolumner -->
+        <!-- Gömda kolumner — visar bara de första 3, resten bakom en "+N"-pill
+             som expanderar vid hover (display:contents låter de dolda
+             pillarna flyta in i samma flex-rad utan extra wrapper). -->
         {#if hiddenCols.size > 0 || modeHiddenCols.size > 0}
-          <div class="shrink-0 flex items-center gap-1 px-3 py-1 border-b border-zinc-800 flex-wrap">
+          {@const allHiddenCols = [
+            ...[...hiddenCols].map(col => ({ col, manual: true })),
+            ...[...modeHiddenCols].map(col => ({ col, manual: false })),
+          ]}
+          {@const restCount = allHiddenCols.length - 3}
+          <div class="shrink-0 flex items-center gap-1 px-3 py-1 border-b border-zinc-800 flex-wrap group/hidden">
             <span class="text-xs text-zinc-600 mr-1">Gömda:</span>
-            {#each [...hiddenCols] as col}
-              <button
-                onclick={() => { hiddenCols = new Set([...hiddenCols].filter(c => c !== col)); }}
-                class="px-1.5 py-0.5 text-xs rounded border border-zinc-700 bg-zinc-800/60 text-zinc-400 hover:text-white hover:border-zinc-500 cursor-pointer transition-colors"
-                title="Visa kolumn"
-              >{col}</button>
+            {#each allHiddenCols.slice(0, 3) as item (item.col)}
+              {#if item.manual}
+                <button
+                  onclick={() => { hiddenCols = new Set([...hiddenCols].filter(c => c !== item.col)); }}
+                  class="px-1.5 py-0.5 text-xs rounded border border-zinc-700 bg-zinc-800/60 text-zinc-400 hover:text-white hover:border-zinc-500 cursor-pointer transition-colors"
+                  title="Visa kolumn"
+                >{item.col}</button>
+              {:else}
+                <button
+                  onclick={() => { modeShownOverride = new Set([...modeShownOverride, item.col]); }}
+                  class="px-1.5 py-0.5 text-xs rounded border border-dashed border-zinc-700 bg-zinc-800/60 text-zinc-500 hover:text-white hover:border-zinc-500 cursor-pointer transition-colors"
+                  title="Visa kolumn (gömd av kolumnläget {COLUMN_MODE_LABELS[columnMode]})"
+                >{item.col}</button>
+              {/if}
             {/each}
-            {#each [...modeHiddenCols] as col}
-              <button
-                onclick={() => { modeShownOverride = new Set([...modeShownOverride, col]); }}
-                class="px-1.5 py-0.5 text-xs rounded border border-dashed border-zinc-700 bg-zinc-800/60 text-zinc-500 hover:text-white hover:border-zinc-500 cursor-pointer transition-colors"
-                title="Visa kolumn (gömd av kolumnläget {COLUMN_MODE_LABELS[columnMode]})"
-              >{col}</button>
-            {/each}
+            {#if restCount > 0}
+              {#if !hiddenColsExpanded}
+                <button
+                  onclick={() => { hiddenColsExpanded = true; }}
+                  class="flex items-center gap-0.5 px-1.5 py-0.5 text-xs rounded border border-zinc-700 bg-zinc-800/40 text-zinc-500 hover:text-white hover:border-zinc-500 cursor-pointer transition-colors"
+                  title="Visa alla {allHiddenCols.length} gömda kolumner"
+                >
+                  +{restCount}
+                  <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+                </button>
+              {:else}
+                {#each allHiddenCols.slice(3) as item (item.col)}
+                  {#if item.manual}
+                    <button
+                      onclick={() => { hiddenCols = new Set([...hiddenCols].filter(c => c !== item.col)); }}
+                      class="px-1.5 py-0.5 text-xs rounded border border-zinc-700 bg-zinc-800/60 text-zinc-400 hover:text-white hover:border-zinc-500 cursor-pointer transition-colors"
+                      title="Visa kolumn"
+                    >{item.col}</button>
+                  {:else}
+                    <button
+                      onclick={() => { modeShownOverride = new Set([...modeShownOverride, item.col]); }}
+                      class="px-1.5 py-0.5 text-xs rounded border border-dashed border-zinc-700 bg-zinc-800/60 text-zinc-500 hover:text-white hover:border-zinc-500 cursor-pointer transition-colors"
+                      title="Visa kolumn (gömd av kolumnläget {COLUMN_MODE_LABELS[columnMode]})"
+                    >{item.col}</button>
+                  {/if}
+                {/each}
+                <button
+                  onclick={() => { hiddenColsExpanded = false; }}
+                  class="flex items-center gap-0.5 px-1.5 py-0.5 text-xs rounded border border-zinc-700 bg-zinc-800/40 text-zinc-500 hover:text-white hover:border-zinc-500 cursor-pointer transition-colors"
+                  title="Visa färre"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+                </button>
+              {/if}
+            {/if}
           </div>
         {/if}
 
