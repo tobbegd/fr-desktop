@@ -305,12 +305,52 @@
   let lanDropdownOpen = $state(false);
   let lanTriggerEl = $state<HTMLButtonElement | null>(null);
   let lanDropdownPos = $state<{ x: number; y: number } | null>(null);
+  // Bas-SQL:n (utan länfilter, utan LIMIT/OFFSET) från senaste AI-genererade
+  // sökning — sparas så vi kan köra om EXAKT samma fråga med ett nytt
+  // länfilter när användaren stänger länlistan, utan att behöva fråga AI:n
+  // igen. Tom sträng = ingen AI-fråga körd sen senast (karta/snippet/manuell
+  // SQL), då ska länfiltret inte auto-tillämpas.
+  let lastAiBaseSql = $state("");
+  // Nyckel över allt som kan ändra en körd AI-fråga lokalt (länfilter + Start +
+  // Antal) — jämförs i reapplyAiQueryParams så Tab mellan Start/Antal-fälten
+  // (vilket triggar blur utan att användaren ändrat något) inte kör om i onödan.
+  let lastAppliedParamsKey = $state("");
+  function closeLanDropdown() {
+    lanDropdownOpen = false;
+    reapplyAiQueryParams();
+  }
   function toggleLanDropdown() {
     if (!lanDropdownOpen && lanTriggerEl) {
       const r = lanTriggerEl.getBoundingClientRect();
       lanDropdownPos = { x: r.left, y: r.bottom + 4 };
+      lanDropdownOpen = true;
+    } else {
+      closeLanDropdown();
     }
-    lanDropdownOpen = !lanDropdownOpen;
+  }
+  // Kör om senaste AI-fråga lokalt med nuvarande Start/Antal/länfilter, utan
+  // att fråga AI:n igen. Samma mönster som länfiltret — tomt lastAiBaseSql
+  // betyder att senaste sökning inte kom från AI-sökfältet (manuell SQL,
+  // karta, snippet, historik), då rör vi inget. Dedupe-nyckeln gör att
+  // upprepade blur/Tab-händelser utan faktisk ändring inte kör om i onödan.
+  // fallbackToNewSearch: om inget resultat finns ännu (första sökningen),
+  // bete sig som tidigare Enter-hantering gjorde — starta en ny AI-sökning
+  // om sökfältet har text, annars fokusera det. Används bara från Enter,
+  // inte från blur (att hoppa fokus till sökfältet vid blur vore konstigt).
+  function reapplyAiQueryParams(fallbackToNewSearch = false) {
+    if (!result || !lastAiBaseSql) {
+      if (fallbackToNewSearch) {
+        if (aiQuery.trim() && aiReady && !aiRunning) runAiQuery();
+        else aiInput?.focus();
+      }
+      return;
+    }
+    const currentKey = `${[...selectedLan].sort().join(",")}|${aiOffset}|${aiLimit}`;
+    if (currentKey === lastAppliedParamsKey) return;
+    lastAppliedParamsKey = currentKey;
+    const withLan = applyLanFilter(lastAiBaseSql);
+    sqlQuery = withLan + `\nLIMIT ${aiLimit}${aiOffset > 0 ? ' OFFSET ' + aiOffset : ''}`;
+    runQuery(false);
   }
   function toggleLan(code: string) {
     const next = new Set(selectedLan);
@@ -481,6 +521,7 @@
     if (orgnrs.length === 0) return;
     const inList = orgnrs.map(o => `'${o.replace(/'/g, "''")}'`).join(", ");
     sqlQuery = `SELECT orgnr, orgnamn, gatuadress, postnummer, postort, lat, lon\nFROM bolag\nWHERE orgnr IN (${inList})`;
+    lastAiBaseSql = "";
     runQuery(true);
   }
 
@@ -988,11 +1029,19 @@
           // över av Antal-fältet (aiLimit) — tvärtemot vad tipstexten lovar.
           const limitMatch = cleaned.match(/\s+LIMIT\s+(\d+)(?:\s+OFFSET\s+\d+)?\s*$/i);
           const effectiveLimit = limitMatch ? parseInt(limitMatch[1], 10) : aiLimit;
-          const withLan = applyLanFilter(cleaned.replace(/\s+LIMIT\s+\d+(\s+OFFSET\s+\d+)?\s*$/i, '').trim());
+          const baseSql = cleaned.replace(/\s+LIMIT\s+\d+(\s+OFFSET\s+\d+)?\s*$/i, '').trim();
+          const withLan = applyLanFilter(baseSql);
           sqlQuery = withLan + `\nLIMIT ${effectiveLimit}${aiOffset > 0 ? ' OFFSET ' + aiOffset : ''}`;
           if (limitMatch && effectiveLimit !== aiLimit) {
             aiLimit = effectiveLimit;
           }
+          // Spara basfrågan (utan länfilter/LIMIT) så ett senare länval/Start/
+          // Antal kan köras om mot EXAKT samma sökning utan att fråga AI:n
+          // igen. lastAppliedParamsKey speglar värdena som faktiskt gäller nu
+          // (effectiveLimit, inte aiLimit — de kan skilja sig se ovan) så att
+          // ett efterföljande blur utan ändring inte kör om i onödan.
+          lastAiBaseSql = baseSql;
+          lastAppliedParamsKey = `${[...selectedLan].sort().join(",")}|${aiOffset}|${effectiveLimit}`;
           addToAiHistory(aiQuery);
           runQuery(true);
           quickSaveActive = true;
@@ -1156,7 +1205,7 @@
 
 <svelte:window
   onmouseup={() => dragging = false}
-  onkeydown={(e) => { if (e.key === " " && e.ctrlKey) { e.preventDefault(); switchMode(aiMode === 'sql' ? 'chat' : 'sql'); } if (e.key === "Escape" && lanDropdownOpen) lanDropdownOpen = false; }}
+  onkeydown={(e) => { if (e.key === " " && e.ctrlKey) { e.preventDefault(); switchMode(aiMode === 'sql' ? 'chat' : 'sql'); } if (e.key === "Escape" && lanDropdownOpen) closeLanDropdown(); }}
 />
 
 <!-- SearchArea fyller återstående höjd i föräldern -->
@@ -1312,9 +1361,10 @@
                   oninput={(e) => { const v = parseInt((e.target as HTMLInputElement).value); if (!isNaN(v) && v >= 0) aiOffset = v; }}
                   onclick={(e) => setTimeout(() => (e.target as HTMLInputElement).select(), 0)}
                   onfocus={startTipLeave}
+                  onblur={() => reapplyAiQueryParams()}
                   onkeydown={(e) => {
                     if (e.key === 'Tab') { e.preventDefault(); limitInput?.focus(); limitInput?.select(); return; }
-                    if (e.key === 'Enter') { e.preventDefault(); if (aiQuery.trim() && aiReady && !aiRunning) runAiQuery(); else aiInput?.focus(); }
+                    if (e.key === 'Enter') { e.preventDefault(); reapplyAiQueryParams(true); }
                   }}
                   class="w-14 bg-transparent border border-zinc-700 hover:border-zinc-500 rounded p-1.5 text-zinc-400 text-center focus:outline-none focus:border-zinc-400 transition-colors"
                 />
@@ -1352,9 +1402,10 @@
                   oninput={(e) => { const v = parseInt((e.target as HTMLInputElement).value); if (v > 0) aiLimit = v; }}
                   onclick={(e) => setTimeout(() => (e.target as HTMLInputElement).select(), 0)}
                   onfocus={antalTipLeave}
+                  onblur={() => reapplyAiQueryParams()}
                   onkeydown={(e) => {
                     if (e.key === 'Tab') { e.preventDefault(); aiInput?.focus(); aiInput?.select(); return; }
-                    if (e.key === 'Enter') { e.preventDefault(); if (aiQuery.trim() && aiReady && !aiRunning) runAiQuery(); else aiInput?.focus(); }
+                    if (e.key === 'Enter') { e.preventDefault(); reapplyAiQueryParams(true); }
                   }}
                   class="w-14 bg-transparent border border-zinc-700 hover:border-zinc-500 rounded p-1.5 text-zinc-400 text-center focus:outline-none focus:border-zinc-400 transition-colors"
                 />
@@ -1385,7 +1436,7 @@
         <div class="mt-2">
           <SnippetPanel
             currentSql={sqlQuery}
-            onselect={(sql) => { sqlQuery = sql; showSnippets = false; runQuery(true); }}
+            onselect={(sql) => { sqlQuery = sql; lastAiBaseSql = ""; showSnippets = false; runQuery(true); }}
           />
         </div>
       {/if}
@@ -1420,7 +1471,7 @@
           <div class="absolute -bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2">
             {#if aiInfoSql}
               <button
-                onclick={() => { sqlQuery = fixSql(aiInfoSql); aiInfo = ""; aiInfoSql = ""; runQuery(true); }}
+                onclick={() => { sqlQuery = fixSql(aiInfoSql); aiInfo = ""; aiInfoSql = ""; lastAiBaseSql = ""; runQuery(true); }}
                 class="px-3 py-0.5 text-xs rounded-full border border-zinc-600 hover:border-emerald-500 bg-zinc-900 text-zinc-400 hover:text-emerald-400 transition-colors cursor-pointer select-none"
               >Kör AI:s förslag</button>
             {/if}
@@ -1459,7 +1510,7 @@
         <SqlEditor
           bind:value={sqlQuery}
           {schema}
-          onchange={(v) => (sqlQuery = v)}
+          onchange={(v) => { sqlQuery = v; lastAiBaseSql = ""; }}
           onrun={() => runQuery(true)}
         />
         <button
@@ -1473,7 +1524,7 @@
         <div class="mt-1">
           <SnippetPanel
             currentSql={sqlQuery}
-            onselect={(sql) => { sqlQuery = sql; showSnippets = false; runQuery(true); }}
+            onselect={(sql) => { sqlQuery = sql; lastAiBaseSql = ""; showSnippets = false; runQuery(true); }}
           />
         </div>
       {/if}
@@ -1915,7 +1966,7 @@
   >
     <HistoryPanel
       items={queryHistory}
-      onselect={(sql) => { sqlQuery = sql; showHistory = false; runQuery(true); }}
+      onselect={(sql) => { sqlQuery = sql; lastAiBaseSql = ""; showHistory = false; runQuery(true); }}
       onremove={removeFromHistory}
     />
   </div>
@@ -1931,7 +1982,7 @@
 {/if}
 
 {#if lanDropdownOpen && lanDropdownPos}
-  <div class="fixed inset-0 z-40" onclick={() => lanDropdownOpen = false}></div>
+  <div class="fixed inset-0 z-40" onclick={() => closeLanDropdown()}></div>
   <div
     class="fixed z-50 w-44 max-h-[70vh] overflow-y-auto rounded-md border border-zinc-700 bg-zinc-900 shadow-xl py-1"
     style="left:{lanDropdownPos.x}px; top:{lanDropdownPos.y}px;"
