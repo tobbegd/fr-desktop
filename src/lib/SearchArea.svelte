@@ -83,6 +83,7 @@
   let aiQuery = $state("");
   let aiRunning = $state(false);
   let aiError = $state("");
+  let aiColumnCorrection = $state("");
   let aiInfo = $state("");
   let aiInfoSql = $state("");
   let aiMode = $state<"sql" | "chat">("sql");
@@ -916,6 +917,112 @@
     return fixed;
   }
 
+  // SQLite/SQL-nyckelord, funktioner och vanliga icke-kolumn-identifierare som
+  // ALDRIG ska behandlas som ett (eventuellt felstavat) kolumnnamn.
+  const SQL_RESERVED_WORDS = new Set([
+    "select", "from", "where", "and", "or", "not", "null", "is", "in", "like",
+    "between", "order", "by", "group", "having", "limit", "offset", "join",
+    "inner", "left", "right", "outer", "on", "as", "distinct", "asc", "desc",
+    "count", "sum", "avg", "min", "max", "coalesce", "cast", "case", "when",
+    "then", "else", "end", "exists", "union", "all", "with", "pragma",
+    "table_info", "ulow", "lower", "upper", "random", "date", "now", "true",
+    "false", "integer", "text", "real", "blob", "collate", "glob",
+  ]);
+
+  // Enkelt Levenshtein-avstånd — tillräckligt för korta kolumnnamn (bara
+  // bokstäver/siffror/_), ingen anledning till en tyngre biblioteksberoende.
+  function levenshtein(a: string, b: string): number {
+    const m = a.length, n = b.length;
+    if (m === 0) return n;
+    if (n === 0) return m;
+    const prev = new Array(n + 1);
+    const curr = new Array(n + 1);
+    for (let j = 0; j <= n; j++) prev[j] = j;
+    for (let i = 1; i <= m; i++) {
+      curr[0] = i;
+      for (let j = 1; j <= n; j++) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        curr[j] = Math.min(curr[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost);
+      }
+      for (let j = 0; j <= n; j++) prev[j] = curr[j];
+    }
+    return prev[n];
+  }
+
+  // Fångar AI-genererade kolumnnamn som inte finns i schemat (modellen "hittar
+  // på" eller felstavar — vanligast på svenska å/ä/ö-ord, t.ex. "sateslan"
+  // istf "sateslän") och byter ut mot närmaste riktiga kolumnnamn INNAN
+  // frågan når SQLite. Utan detta skickas ett rått "no such column"-fel
+  // vidare, och frågar man AI:n varför i chatten kan den gissa fel orsak
+  // (t.ex. skylla på teckenkodning) istället för att inse sitt eget stavfel.
+  // Returnerar den (ev. rättade) SQL:en samt en lista över gjorda rättningar
+  // för att kunna visa en diskret notis i UI:t.
+  function fixUnknownColumns(sql: string, schema: Record<string, string[]>): { sql: string; corrections: string[] } {
+    const allColumns = new Set<string>();
+    for (const cols of Object.values(schema)) {
+      for (const c of cols) allColumns.add(c);
+    }
+    if (allColumns.size === 0) return { sql, corrections: [] };
+
+    // Samla tabell-alias (FROM bolag b / JOIN arsredovisningar AS ar) och
+    // resultat-alias (COUNT(*) AS antal) — dessa är giltiga identifierare
+    // som ALDRIG ska tolkas som kolumnnamn, oavsett hur korta/konstiga de
+    // råkar vara (korta alias som "b"/"c"/"ar" ligger annars ofta inom
+    // Levenshtein-tröskeln för en riktig kolumn och skulle bytas ut fel).
+    const declaredAliases = new Set<string>();
+    const aliasRe = /\b(?:FROM|JOIN)\s+[a-zA-Z_][a-zA-Z0-9_]*\s+(?:AS\s+)?([a-zA-Z_][a-zA-Z0-9_]*)\b|\bAS\s+([a-zA-Z_][a-zA-Z0-9_]*)\b/gi;
+    let aliasMatch;
+    while ((aliasMatch = aliasRe.exec(sql)) !== null) {
+      const name = aliasMatch[1] || aliasMatch[2];
+      if (name && !SQL_RESERVED_WORDS.has(name.toLowerCase())) declaredAliases.add(name);
+    }
+
+    const corrections: string[] = [];
+    // Matchar identifierare som INTE redan är en citerad sträng ('...') eller
+    // dubbelciterad kolumn ("..."), och som inte direkt följs av '(' (ett
+    // funktionsanrop som ulow(...)/COUNT(...)) eller '.' (ett tabellalias
+    // framför en kolumn, t.ex. "b" i "b.orgnr" — "orgnr" valideras separat).
+    const identifierRe = /'[^']*'|"[^"]*"|\b([a-zA-ZåäöÅÄÖ_][a-zA-Z0-9åäöÅÄÖ_]*)\b(?!\s*[(.])/g;
+    const fixed = sql.replace(identifierRe, (match, ident: string | undefined, offset: number) => {
+      if (!ident) return match; // var en citerad sträng — rör den inte
+      // Kolumnnamn direkt efter "AS " (SELECT ... AS alias) är ett NYTT namn
+      // användaren/AI:n hittat på för resultatet — inte en referens till en
+      // befintlig kolumn, ska aldrig "rättas".
+      if (/\bAS\s*$/i.test(sql.slice(0, offset))) return match;
+      if (declaredAliases.has(ident)) return match;
+      const lower = ident.toLowerCase();
+      if (SQL_RESERVED_WORDS.has(lower)) return match;
+      if (allColumns.has(ident)) return match;
+      // Rena tabellnamn (bolag, arsredovisningar, crm_bolag, sqlite_master) är
+      // giltiga identifierare men finns inte i kolumn-listan — lämna orört.
+      if (Object.keys(schema).includes(ident) || ident === "sqlite_master") return match;
+      // Rent numeriskt (t.ex. radvärden som råkar matcha \w+) — inte ett kolumnnamn.
+      if (/^\d+$/.test(ident)) return match;
+      // Korta identifierare (<4 tecken) är oftast outtalade alias vi missat
+      // att fånga ovan — för riskabelt att gissa-rätta, hoppa över.
+      if (ident.length < 4) return match;
+
+      // Hitta närmaste riktiga kolumnnamn (case-insensitive jämförelse,
+      // men vi returnerar schemats EXAKTA stavning/case).
+      let best: string | null = null;
+      let bestDist = Infinity;
+      for (const col of allColumns) {
+        const dist = levenshtein(lower, col.toLowerCase());
+        if (dist < bestDist) { bestDist = dist; best = col; }
+      }
+      // Bara auto-rätta vid litet avstånd relativt ordets längd — annars
+      // riskerar vi att byta ut ett ord som faktiskt INTE var tänkt som
+      // kolumnnamn (t.ex. ett alias eller en SQL-konstruktion vi missat).
+      const threshold = Math.max(1, Math.floor(ident.length * 0.25));
+      if (best && bestDist > 0 && bestDist <= threshold) {
+        corrections.push(`${ident} → ${best}`);
+        return best;
+      }
+      return match; // ingen rimlig träff (eller redan exakt rätt) — lämna orört
+    });
+    return { sql: fixed, corrections };
+  }
+
   function extractSqlFromText(text: string): string {
     // Try ```sql ... ``` block first
     const fenced = text.match(/```sql\s*([\s\S]*?)```/i);
@@ -988,6 +1095,7 @@
     if (!aiQuery.trim()) return;
     aiRunning = true;
     aiError = "";
+    aiColumnCorrection = "";
     aiInfo = "";
     aiInfoSql = "";
     try {
@@ -1023,13 +1131,19 @@
         } else if (!isSelectSql(cleaned)) {
           aiError = "AI försökte ändra databasen — det är inte tillåtet. Försök igen.";
         } else {
+          // Fångar ev. felstavade/påhittade kolumnnamn (t.ex. "sateslan" istf
+          // "sateslän") INNAN frågan når SQLite — se fixUnknownColumns ovan.
+          const { sql: columnFixed, corrections } = fixUnknownColumns(cleaned, schema);
+          aiColumnCorrection = corrections.length > 0
+            ? `AI skrev ${corrections.length === 1 ? "kolumnen" : "kolumnerna"} ${corrections.join(", ")} — rättat automatiskt.`
+            : "";
           // AI:n instrueras (se aiPrompt.ts) att skriva en egen LIMIT i SQL:en
           // om användaren angav ett antal i frågetexten (t.ex. "50 bolag").
           // Läs ut den INNAN vi stryker LIMIT/OFFSET, annars skrivs den alltid
           // över av Antal-fältet (aiLimit) — tvärtemot vad tipstexten lovar.
-          const limitMatch = cleaned.match(/\s+LIMIT\s+(\d+)(?:\s+OFFSET\s+\d+)?\s*$/i);
+          const limitMatch = columnFixed.match(/\s+LIMIT\s+(\d+)(?:\s+OFFSET\s+\d+)?\s*$/i);
           const effectiveLimit = limitMatch ? parseInt(limitMatch[1], 10) : aiLimit;
-          const baseSql = cleaned.replace(/\s+LIMIT\s+\d+(\s+OFFSET\s+\d+)?\s*$/i, '').trim();
+          const baseSql = columnFixed.replace(/\s+LIMIT\s+\d+(\s+OFFSET\s+\d+)?\s*$/i, '').trim();
           const withLan = applyLanFilter(baseSql);
           sqlQuery = withLan + `\nLIMIT ${effectiveLimit}${aiOffset > 0 ? ' OFFSET ' + aiOffset : ''}`;
           if (limitMatch && effectiveLimit !== aiLimit) {
@@ -1470,6 +1584,9 @@
       </div>
       {#if aiError}
         <p class="text-xs text-red-400 mt-1">{aiError}</p>
+      {/if}
+      {#if aiColumnCorrection}
+        <p class="text-xs text-amber-500/70 mt-1">{aiColumnCorrection}</p>
       {/if}
       {#if aiMode === 'sql' && aiInfo}
         <div class="relative mt-1 mb-3">

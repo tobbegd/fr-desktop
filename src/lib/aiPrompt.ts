@@ -1,3 +1,5 @@
+import { LAN_LIST } from "./lan";
+
 const COLUMN_DESCRIPTIONS_FALLBACK: Record<string, string> = {
   orgnamn:        "företagets namn — använd ulow(orgnamn) LIKE för sökning",
   orgnr:          "organisationsnummer",
@@ -6,8 +8,8 @@ const COLUMN_DESCRIPTIONS_FALLBACK: Record<string, string> = {
   postort:        "ort/stad — sök med ulow(postort) LIKE '%stockholm%'",
   postnummer:     "postnummer",
   gatuadress:     "gatuadress",
-  sateskommun:    "kommunnamn",
-  "sateslän":     "lännamn",
+  sateskommun:    "numerisk kommunkod (INTE kommunnamn) — använd BETWEEN för regioner, se regler nedan",
+  "sateslän":     "2-siffrig textkod för län, t.ex. '01' (Stockholm), '14' (Västra Götaland) — INTE länets namn som text. Slå ALDRIG upp med LIKE mot ett ortnamn/länsnamn",
   sni_1_namn:     "primär branschbeskrivning på svenska — sök med ulow(sni_1_namn) LIKE",
   sni_2_namn:     "sekundär branschbeskrivning — sök med ulow(sni_2_namn) LIKE",
   sni_3_namn:     "tertiär branschbeskrivning",
@@ -53,11 +55,17 @@ const CRM_SEARCH_RULES = `
 - De flesta bolag har INGEN rad i crm_bolag — använd JOIN (inner) när frågan explicit handlar om CRM-status (resultatet blir bara taggade bolag), men LEFT JOIN om frågan vill visa CRM-status som en extra kolumn bredvid ett vanligt bolag-urval utan att utesluta otaggade bolag
 `;
 
+// sateslän lagras som SCB:s 2-siffriga textkod (t.ex. "01"), INTE länets namn
+// — bygger regeln direkt från LAN_LIST (samma källa appens egen
+// länfilter-dropdown/applyLanFilter använder) så koderna aldrig kan glida isär.
+const LAN_CODE_RULE = `- sateslän lagras som en 2-siffrig TEXTKOD, ALDRIG länets namn som text — skriv ALDRIG ulow(sateslän) LIKE '%stockholm%' eller sateslän = 'Stockholms län', det ger alltid 0 träffar. Slå upp rätt kod: ${LAN_LIST.map(l => `"${l.name}" = sateslän = '${l.code}'`).join(", ")}`;
+
 const SEARCH_RULES = `
 Regler:
 - Kolumnnamn innehåller svenska tecken — kopiera dem EXAKT från schemat. Skriv sateslän (inte sateslAN eller sateslAN), sni_1_namn (inte sni_1_name). Hitta kolumnnamnet i listan ovan och använd det ordagrant
 - Använd ulow(kolumn) LIKE '%term%' för ALL textsökning — ulow() hanterar svenska tecken (å,ä,ö). Använd ALDRIG LOWER(), använd ALLTID ulow()
 - Regioner är inte postorter — använd sateskommun (numerisk kommunkod) med BETWEEN: Norrland = sateskommun BETWEEN 2200 AND 2599, Skåne = sateskommun BETWEEN 1200 AND 1299, Västra Götaland = sateskommun BETWEEN 1400 AND 1499, Värmland = sateskommun BETWEEN 1700 AND 1799, Dalarna = sateskommun BETWEEN 2000 AND 2099, Gävleborg = sateskommun BETWEEN 2100 AND 2199
+${LAN_CODE_RULE}
 - sni_1/sni_2/sni_3 är NUMERISKA koder — sök aldrig bransch med dessa; använd sni_1_namn, sni_2_namn med ulow() LIKE
 - Om användaren anger en SPECIFIK SNI-kod (t.ex. "SNI 62", "SNI-kod 62010") — sni_1/sni_2/sni_3 lagras som SCB:s fullständiga 5-siffriga kod (t.ex. "62010"), ALDRIG bara "62". Matcha därför med LIKE på kodens PREFIX, inte med likhet, och OR mot alla tre kodkolumner: (sni_1 LIKE '62%' OR sni_2 LIKE '62%' OR sni_3 LIKE '62%'). Om användaren ger en fullständig 5-siffrig kod, använd ändå LIKE med prefix (sni_1 LIKE '62010%') snarare än exakt likhet, eftersom formatering kan variera. Ett bolags bransch kan ligga som sekundär eller tertiär kod även om den inte är primär, och det bolaget ska ändå räknas med
 - För verksamhetstyp: sök ALLTID i ALLA fem kolumner med OR: sni_1_namn, sni_2_namn, sni_3_namn, verksamhet, orgnamn — detta är OBLIGATORISKT, hoppa aldrig över verksamhet eller orgnamn även om sni-termerna verkar täcka frågan. Många bolag har branschen BARA i orgnamn eller verksamhet och saknar rätt SNI-kod
@@ -208,6 +216,7 @@ Viktiga regler:
 - "Scrapad data"/"kontaktdata"/"scrapad kontaktdata"/"har kontakter" syftar på kolumnen har_kontakter (1 = bolaget har webbscrapade kontakter: namngivna personer, mailboxar eller sociala länkar) — filtrera med har_kontakter = 1. Blanda ALDRIG ihop detta med webbadress/email/telefon IS NOT NULL, det är en annan, mer specifik datakälla
 - orgform är bolagsform, lagrad som Bolagsverkets kod med -ORGFO-suffix. "Enskild firma"/"enskild näringsidkare"/"enskild näringsverksamhet" = orgform = 'E-ORGFO'. "Aktiebolag" = orgform = 'AB-ORGFO'. "Handelsbolag" = orgform = 'HB-ORGFO'. "Kommanditbolag" = orgform = 'KB-ORGFO'. "Bostadsrättsförening" = orgform = 'BRF-ORGFO'. "Ekonomisk förening" = orgform = 'EK-ORGFO'. Matcha ALLTID hela koden inkl. -ORGFO-suffix, ALDRIG bara 'E' eller 'AB' — använd aldrig orgform för att söka bransch
 - reklamsparr är SCB:s råkod, lagrad som TEXT '1'/'2'/tomt — INTE 'J'/'N'. '1' = bolaget tar emot reklam (EJ spärrat). '2' = bolaget har frånsagt sig reklam (spärrat). Tomt/NULL = okänt. "Reklamspärrade"/"har reklamspärr"/"frånsagt sig reklam" = reklamsparr = '2'. "Tar emot reklam"/"ingen reklamspärr" = reklamsparr = '1'
+${LAN_CODE_RULE}
 ${CRM_SEARCH_RULES}- Använd alltid LIMIT — om antal efterfrågas använd det antalet, annars LIMIT ${limit}
 - Inkludera ALLTID orgnr i SELECT ÄVEN NÄR användaren explicit bett om en enda annan kolumn — denna regel om att alltid lägga till orgnr vinner ALDRIG över, och går ALDRIG emot, en uttrycklig kolumnbegäran; den bara LÄGGER TILL orgnr som extra kolumn bredvid de begärda. T.ex. "visa endast kolumn postort" → SELECT orgnr, postort (inte SELECT *, inte bara SELECT postort)
 - Använd INTE tabellalias (FROM bolag b) om det inte finns en JOIN — referera direkt till kolumnnamn
@@ -311,7 +320,7 @@ Fråga: verkstad med nyckeltal 3st
 SQL: SELECT * FROM bolag WHERE (ulow(verksamhet) LIKE '%verkstad%' OR ulow(orgnamn) LIKE '%verkstad%') AND nettoomsattning IS NOT NULL LIMIT 3;
 
 Fråga: aktiebolag i stockholms län med omsättning över 10 miljoner
-SQL: SELECT orgnr, orgnamn, sni_1_namn, nettoomsattning, medelantal_anstallda FROM bolag WHERE aktiv = 1 AND orgform = 'AB-ORGFO' AND sateslän = 'Stockholms län' AND nettoomsattning IS NOT NULL AND nettoomsattning > 10000000 ORDER BY nettoomsattning DESC LIMIT 200;
+SQL: SELECT orgnr, orgnamn, sni_1_namn, nettoomsattning, medelantal_anstallda FROM bolag WHERE aktiv = 1 AND orgform = 'AB-ORGFO' AND sateslän = '01' AND nettoomsattning IS NOT NULL AND nettoomsattning > 10000000 ORDER BY nettoomsattning DESC LIMIT 200;
 
 Fråga: enskild firma taxi karlstad
 SQL: SELECT * FROM bolag WHERE orgform = 'E-ORGFO' AND ulow(postort) LIKE '%karlstad%' AND (ulow(sni_1_namn) LIKE '%taxi%' OR ulow(sni_2_namn) LIKE '%taxi%' OR ulow(sni_3_namn) LIKE '%taxi%' OR ulow(verksamhet) LIKE '%taxi%' OR ulow(orgnamn) LIKE '%taxi%') LIMIT 200;
