@@ -976,8 +976,17 @@
         } else if (!isSelectSql(cleaned)) {
           aiError = "AI försökte ändra databasen — det är inte tillåtet. Försök igen.";
         } else {
+          // AI:n instrueras (se aiPrompt.ts) att skriva en egen LIMIT i SQL:en
+          // om användaren angav ett antal i frågetexten (t.ex. "50 bolag").
+          // Läs ut den INNAN vi stryker LIMIT/OFFSET, annars skrivs den alltid
+          // över av Antal-fältet (aiLimit) — tvärtemot vad tipstexten lovar.
+          const limitMatch = cleaned.match(/\s+LIMIT\s+(\d+)(?:\s+OFFSET\s+\d+)?\s*$/i);
+          const effectiveLimit = limitMatch ? parseInt(limitMatch[1], 10) : aiLimit;
           const withLan = applyLanFilter(cleaned.replace(/\s+LIMIT\s+\d+(\s+OFFSET\s+\d+)?\s*$/i, '').trim());
-          sqlQuery = withLan + `\nLIMIT ${aiLimit}${aiOffset > 0 ? ' OFFSET ' + aiOffset : ''}`;
+          sqlQuery = withLan + `\nLIMIT ${effectiveLimit}${aiOffset > 0 ? ' OFFSET ' + aiOffset : ''}`;
+          if (limitMatch && effectiveLimit !== aiLimit) {
+            aiLimit = effectiveLimit;
+          }
           addToAiHistory(aiQuery);
           runQuery(true);
           quickSaveActive = true;
