@@ -1187,7 +1187,7 @@
             class:ai-focused={aiInputFocused}
             style="bottom: calc(100% + 2px); margin-bottom: -4px; padding: 2px 2px 0 2px;">
             <div class="flex items-center gap-0 bg-zinc-900 rounded-t-sm relative z-[1]">
-              <HelpPoint number={4} text="Skriv vad du letar efter i vanlig text, t.ex. 'restauranger i Göteborg med email'. AI:n bygger sökningen åt dig." tooltipAlign="center" badgeInset={true}>
+              <HelpPoint number={4} text="Skriv vad du letar efter i vanlig text, t.ex. 'restauranger i Göteborg med email'. AI:n bygger sökningen åt dig." tooltipAlign="center" badgeInset={true} badgeClass="translate-x-2.5">
               <div class="relative group/tip">
                 <button
                   onclick={() => switchMode('sql')}
@@ -1199,7 +1199,7 @@
               </div>
               </HelpPoint>
               <span class="text-zinc-700 text-xs select-none">|</span>
-              <HelpPoint number={5} text="Växla hit för att prata med AI:n om din sökning eller databasen — eller fråga om hjälp direkt." tooltipAlign="center" badgeInset={true}>
+              <HelpPoint number={5} text="Växla hit för att prata med AI:n om din sökning eller databasen — eller fråga om hjälp direkt." tooltipAlign="center" badgeInset={true} badgeClass="translate-x-2.5">
               <div class="relative group/tip">
                 <button
                   onclick={() => switchMode('chat')}
@@ -1214,7 +1214,7 @@
           </div>
           <div class="relative">
             <!-- Kolumnläge: Kompakt/Standard/Alla — tab fäst mot vänsterkanten, som Sök/Hjälp ovan -->
-            <HelpPoint number={8} text="Styr hur många kolumner som visas i resultattabellen. Kompakt visar bara det viktigaste, Alla visar samtliga kolumner." tooltipAlign="right" badgeCorner="tl" badgeInset={true} class="group/tip absolute left-0 top-1/2 -translate-x-full -translate-y-1/2 z-10">
+            <HelpPoint number={8} text="Styr hur många kolumner som visas i resultattabellen. Kompakt visar bara det viktigaste, Alla visar samtliga kolumner." tooltipAlign="right" badgeCorner="tl" badgeInset={true} class="group/tip absolute left-0 top-1/2 -translate-x-full -translate-y-1/2 z-10" badgeClass="-translate-x-2.5 -translate-y-2.5">
               <button
                 onclick={cycleColumnMode}
                 class="column-mode-tab rounded-l-sm px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer {COLUMN_MODE_TEXT_CLASS[columnMode]}"
@@ -1281,7 +1281,7 @@
         <!-- Höger: offset + limit-väljare (bara i sök-läge) -->
         <div class="flex-1 flex flex-col items-start gap-1.5 pt-1 pl-2">
           {#if aiMode === 'sql'}
-          <HelpPoint number={6} text="Styr hur många träffar du får, var i listan du börjar, och filtrera på län." class="relative flex flex-col gap-1.5" tooltipAlign="left" badgeCorner="tl" badgeInset={true}>
+          <HelpPoint number={6} text="Styr hur många träffar du får och var i listan du börjar." class="relative flex flex-col gap-1.5" tooltipAlign="left" badgeCorner="tl" badgeInset={true} badgeClass="-translate-y-5" tooltipClass="-translate-y-10">
           <div class="flex items-center gap-2">
             <label
               class="flex items-center gap-1.5 text-xs text-zinc-600 hover:text-zinc-400 transition-colors"

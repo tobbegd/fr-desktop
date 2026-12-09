@@ -529,6 +529,16 @@
 
 
       <span class="text-xs text-zinc-500 flex items-center gap-2 px-2">
+        {#if helpMode.active}
+          <button
+            onclick={() => helpMode.toggle()}
+            class="flex items-center gap-1 px-2 py-0.5 rounded-full border border-amber-500 bg-amber-500/15 text-amber-400 text-xs font-medium hover:bg-amber-500/25 transition-colors cursor-pointer"
+            title="Stäng av hjälpnummer"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            Hjälpnummer
+          </button>
+        {/if}
         {#if isOnline === true && apiKey}
           <HelpPoint number={2} text="Öppna CRM för att hantera kontakter och återkomster." tooltipAlign="right">
           <button
