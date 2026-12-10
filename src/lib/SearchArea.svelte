@@ -1437,14 +1437,13 @@
     <div class="px-3 pt-12 pb-5">
       <div class="flex items-center gap-2">
         <!-- Vänster: historik (SQL-läge) / tom (chat-läge) — fast höjd för stabil layout.
-             pr-48 (höjt från pr-40 — användaren upplevde att skyddet mot
-             Kompakt-knappen triggade för sent, dvs texten hann nästan
-             överlappa knappen innan truncate/mask-image hann klippa den)
-             kompenserar för mitten-kolumnens -ml-40 nedan (höjt från -ml-32,
-             samma +2rem-steg) så clearance reserveras vid en bredare
-             fönsterstorlek, innan det blir trångt. mask-image tonar texten
-             innan högerkanten som extra skydd på smala fönster där luften krymper. -->
-        <div class="flex-1 min-w-0 flex flex-col gap-0.5 h-[104px] pr-48"
+             Ingen fast pr-X-kompensation behövs längre — Kompakt-knappen är
+             nu en riktig flex-cell (se mitten-raden nedan) istället för
+             position:absolute, så flexbox reserverar dess verkliga bredd
+             automatiskt och historik-kolumnen (flex-1) krymper runt den
+             exakt, vid vilken fönsterbredd som helst. mask-image tonar
+             texten innan högerkanten som extra skydd. -->
+        <div class="flex-1 min-w-0 flex flex-col gap-0.5 h-[104px]"
           style="-webkit-mask-image: linear-gradient(to right, black 0%, black 80%, transparent 100%); mask-image: linear-gradient(to right, black 0%, black 80%, transparent 100%)">
           {#if aiMode === 'sql' && aiQueryHistory.length > 0}
             <p class="text-[9px] uppercase tracking-wide text-zinc-600 shrink-0 select-none">Historik</p>
@@ -1467,14 +1466,15 @@
         </div>
 
         <!-- Mitten: textarea med mode-knappar ovan och snippets nedan.
-             -ml-40 (höjt från -ml-32, samma +2rem-steg som historik-kolumnens
-             pr-40→pr-48 ovanför) kompenserar Kompaktknappens absolut-
-             positionerade bredd (sticker ut åt vänster, ingen motsvarighet åt
-             höger) så boxen förblir visuellt centrerad som innan knappen
-             fanns. Måste hållas i synk med historik-kolumnens pr-X ovanför —
-             annars glider AI-fältet isär från tips-raden under (som har kvar
-             -ml-16, den korrekta referensen). -->
-        <div class="relative w-[44%] group -ml-40" onmouseenter={showNextTip}>
+             Kompakt-knappen är nu en RIKTIG flex-cell (shrink-0) i en egen
+             rad tillsammans med textarean, istället för position:absolute
+             som overlappade historik-kolumnen vid smala fönster (ingen
+             fast -ml/-pr-kompensation behövs längre, se historik-kolumnen
+             ovanför). Outer box har fast w-[44%], ingen negativ marginal —
+             Sök/Hjälp-taben och spara/snippets-overlayen hänger kvar på
+             outer boxen precis som förut (relative krävs kvar här eftersom
+             ai-tab/overlayen är absolute mot DENNA box). -->
+        <div class="relative w-[44%] group" onmouseenter={showNextTip}>
           <!-- Tab centrerad, smälter ihop med textareans kant -->
           <div class="ai-tab absolute left-1/2 -translate-x-1/2 z-10 rounded-t-md"
             class:ai-thinking={aiRunning}
@@ -1506,19 +1506,30 @@
               </HelpPoint>
             </div>
           </div>
-          <div class="relative">
-            <!-- Kolumnläge: Kompakt/Standard/Alla — tab fäst mot vänsterkanten, som Sök/Hjälp ovan -->
-            <HelpPoint number={8} text="Styr hur många kolumner som visas i resultattabellen. Kompakt visar bara det viktigaste, Alla visar samtliga kolumner." tooltipAlign="right" badgeCorner="tl" badgeInset={true} class="group/tip absolute left-0 top-1/2 -translate-x-full -translate-y-1/2 z-10" badgeClass="-translate-x-2.5 -translate-y-2.5">
+          <!-- Rad: Kompakt-knapp (flex-cell, shrink-0) + textarea (flex-1).
+               items-center (inte items-stretch) så knappen behåller sin
+               naturliga, kompakta höjd istället för att sträckas till
+               textareans fulla höjd. -->
+          <div class="relative flex items-center gap-0">
+            <!-- Kolumnläge: Kompakt/Standard/Alla — riktig flex-cell nu (inte
+                 position:absolute) så flexbox reserverar dess verkliga
+                 bredd och historik-kolumnen krymper runt den automatiskt.
+                 Fast width (4.5rem, rymmer "Standard" — längsta etiketten)
+                 så knappen INTE byter bredd när man växlar läge, vilket
+                 annars knuffade in/ut AI-sökfältets vänsterkant vid varje
+                 klick. rounded-l-sm (platt höger hörn) + gap-0 så knappen
+                 ligger dikt mot sökfältets vänsterkant, inget mellanrum. -->
+            <HelpPoint number={8} text="Styr hur många kolumner som visas i resultattabellen. Kompakt visar bara det viktigaste, Alla visar samtliga kolumner." tooltipAlign="right" badgeCorner="tl" badgeInset={true} class="group/tip relative shrink-0 flex items-center" badgeClass="-translate-x-1 -translate-y-2.5">
               <button
                 onclick={cycleColumnMode}
-                class="column-mode-tab rounded-l-sm px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer {COLUMN_MODE_TEXT_CLASS[columnMode]}"
-                style={COLUMN_MODE_TEXT_GLOW[columnMode]}
+                class="column-mode-tab rounded-l-sm px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer text-center {COLUMN_MODE_TEXT_CLASS[columnMode]}"
+                style="width: 4.5rem; {COLUMN_MODE_TEXT_GLOW[columnMode]}"
               >{COLUMN_MODE_LABELS[columnMode]}</button>
               <span class="pointer-events-none absolute right-full top-1/2 -translate-y-1/2 mr-1.5 px-2 py-1 text-xs rounded bg-zinc-800 border border-zinc-700 text-zinc-300 w-56 whitespace-normal opacity-0 group-hover/tip:opacity-100 transition-opacity delay-700 z-50">
                 {COLUMN_MODE_DESC[columnMode]}. Klicka för att växla läge.
               </span>
             </HelpPoint>
-            <div class="ai-glow-wrapper" class:ai-thinking={aiRunning}>
+            <div class="ai-glow-wrapper flex-1 min-w-0" class:ai-thinking={aiRunning}>
             <textarea
               bind:this={aiInput}
               bind:value={aiQuery}
@@ -1686,9 +1697,17 @@
           />
         </div>
       {/if}
+      <!-- Tips-raden speglar mitten-boxens w-[44%] utan negativ marginal,
+           precis som sökraden ovanför. En osynlig (invisible) spegel-kopia
+           av Kompakt-knappen tar exakt samma bredd (samma klasser/text) som
+           den RIKTIGA knappen ovanför — så tipstexten börjar i linje med
+           textarean, inte med boxens vänsterkant, utan att behöva mäta
+           eller gissa ett pixelvärde. Uppdateras automatiskt om etiketten
+           byter längd (Kompakt/Standard/Alla). -->
       <div class="flex items-center gap-2 mt-2">
-        <div class="flex-1 pr-24"></div>
-        <div class="w-[44%] h-10 flex items-start justify-between gap-2 px-1 -ml-16">
+        <div class="flex-1"></div>
+        <div class="w-[44%] h-10 flex items-start justify-between gap-2 px-1">
+          <span class="invisible shrink-0 rounded-l-sm px-3 py-1.5 text-xs font-medium whitespace-nowrap text-center" style="width: 4.5rem;" aria-hidden="true">{COLUMN_MODE_LABELS[columnMode]}</span>
           {#if tipsDismissed}
             <div class="flex-1"></div>
             <button
