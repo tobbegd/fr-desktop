@@ -306,6 +306,81 @@
   let lanDropdownOpen = $state(false);
   let lanTriggerEl = $state<HTMLButtonElement | null>(null);
   let lanDropdownPos = $state<{ x: number; y: number } | null>(null);
+
+  // SNI-branschfilter — samma mönster som Län-filtret ovan, men koderna
+  // laddas från sni_codes-tabellen i exporten (se db_export.go writeSniCodes)
+  // istället för en hårdkodad lista, eftersom SNI har ~1700 koder.
+  let sniCodes = $state<{ kod: string; namn: string }[]>([]);
+  let selectedSni = $state(new Set<string>());
+  let sniDropdownOpen = $state(false);
+  let sniTriggerEl = $state<HTMLButtonElement | null>(null);
+  let sniDropdownPos = $state<{ x: number; y: number } | null>(null);
+  let sniSearchQuery = $state("");
+  const sniFiltered = $derived.by(() => {
+    const q = sniSearchQuery.trim().toLowerCase();
+    if (!q) return sniCodes.slice(0, 200);
+    return sniCodes
+      .filter(c => c.kod.startsWith(q) || c.namn.toLowerCase().includes(q))
+      .slice(0, 200);
+  });
+  async function loadSniCodes() {
+    try {
+      const res = await tauri<{ columns: string[]; rows: unknown[][] }>(
+        "query_db",
+        { dbPath, sql: "SELECT kod, benamning FROM sni_codes ORDER BY kod" }
+      );
+      sniCodes = res.rows.map(r => ({ kod: String(r[0]), namn: String(r[1]) }));
+    } catch {
+      // Äldre nedladdad databas kan sakna sni_codes-tabellen — degraderar
+      // tyst till en tom lista (knappen visas men dropdownen blir tom)
+      // istället för att krascha hela sökvyn.
+      sniCodes = [];
+    }
+  }
+  function closeSniDropdown() {
+    sniDropdownOpen = false;
+    sniSearchQuery = "";
+    reapplyAiQueryParams(false, true);
+  }
+  function toggleSniDropdown() {
+    if (!sniDropdownOpen && sniTriggerEl) {
+      const r = sniTriggerEl.getBoundingClientRect();
+      // Höger-ankrad (växer åt vänster) istället för vänster-ankrad —
+      // SNI-knappen sitter längst till höger i filterraden, så en
+      // vänster-ankrad w-80-panel sköt ut om skärmkanten. Samma princip
+      // som Schema-panelen (sqlDropdownPos.right) använder.
+      sniDropdownPos = { x: window.innerWidth - r.right, y: r.bottom + 4 };
+      sniDropdownOpen = true;
+    } else {
+      closeSniDropdown();
+    }
+  }
+  function toggleSni(kod: string) {
+    const next = new Set(selectedSni);
+    if (next.has(kod)) next.delete(kod); else next.add(kod);
+    selectedSni = next;
+  }
+  // Prefix-matchning (LIKE 'kod%') över sni_1/sni_2/sni_3 — en kod kan
+  // sitta i vilken som av de tre kolumnerna (se fr-desktop-dev-skillens
+  // "Fixed (2026-11)"-anteckning om SNI-sökning), och prefix istället för
+  // exakt likhet eftersom bolag.sni_X lagrar SCB:s fulla 5-siffriga kod
+  // medan dropdownen även erbjuder kortare avdelnings-/grupp-koder (t.ex. "62").
+  function applySniFilter(sql: string): string {
+    if (selectedSni.size === 0) return sql;
+    const perCode = [...selectedSni].map(kod =>
+      `(sni_1 LIKE '${kod}%' OR sni_2 LIKE '${kod}%' OR sni_3 LIKE '${kod}%')`
+    );
+    const cond = perCode.join(" OR ");
+    const clauseMatch = /\b(ORDER BY|GROUP BY)\b/i.exec(sql);
+    const endIdx = clauseMatch ? clauseMatch.index : sql.length;
+    const rest = sql.slice(endIdx);
+    const whereMatch = /\bWHERE\b/i.exec(sql);
+    if (whereMatch) {
+      const body = sql.slice(whereMatch.index + whereMatch[0].length, endIdx).trim();
+      return sql.slice(0, whereMatch.index) + `WHERE (${body}) AND (${cond}) ${rest}`;
+    }
+    return sql.slice(0, endIdx).trim() + ` WHERE (${cond}) ${rest}`;
+  }
   // Bas-SQL:n (utan länfilter, utan LIMIT/OFFSET) från senaste AI-genererade
   // sökning — sparas så vi kan köra om EXAKT samma fråga med ett nytt
   // länfilter när användaren stänger länlistan, utan att behöva fråga AI:n
@@ -318,7 +393,7 @@
   let lastAppliedParamsKey = $state("");
   function closeLanDropdown() {
     lanDropdownOpen = false;
-    reapplyAiQueryParams();
+    reapplyAiQueryParams(false, true);
   }
   function toggleLanDropdown() {
     if (!lanDropdownOpen && lanTriggerEl) {
@@ -338,18 +413,46 @@
   // bete sig som tidigare Enter-hantering gjorde — starta en ny AI-sökning
   // om sökfältet har text, annars fokusera det. Används bara från Enter,
   // inte från blur (att hoppa fokus till sökfältet vid blur vore konstigt).
-  function reapplyAiQueryParams(fallbackToNewSearch = false) {
+  // triggerFromFilterChange: bara satt när denna triggas av att Län/SNI-
+  // dropdownen stängdes (closeLanDropdown/closeSniDropdown) — DÅ, och
+  // bara då, ska ett tomt-men-oskickat sökfält eller ett rent filterval
+  // (utan text alls) starta en sökning på egen hand. Vanligt blur på
+  // Start/Antal-fälten ska INTE plötsligt börja trigga AI-sökningar bara
+  // för att användaren råkar ha oskickad text i sökfältet.
+  function reapplyAiQueryParams(fallbackToNewSearch = false, triggerFromFilterChange = false) {
     if (!result || !lastAiBaseSql) {
+      if (triggerFromFilterChange) {
+        // (a) Sökfältet har OSKICKAD text (användaren skrev något men har
+        //     inte tryckt Enter än) — Län/SNI-valet ska trigga EN AI-
+        //     sökning med den texten, inte ignorera den. runAiQuery()
+        //     tillämpar redan Län/SNI-filtren på sitt resultat.
+        if (aiQuery.trim() && aiReady && !aiRunning) {
+          runAiQuery();
+          return;
+        }
+        // (b) Sökfältet är helt tomt och ett Län/SNI-filter valts — det är
+        //     fortfarande en fullgod, avsiktlig sökning ("alla bolag i
+        //     Värmland med SNI 62"), inte ett no-op. Bygg då en egen
+        //     bas-fråga (SELECT * FROM bolag) och kör filtren direkt.
+        if (selectedLan.size > 0 || selectedSni.size > 0) {
+          const withFilters = applySniFilter(applyLanFilter("SELECT * FROM bolag"));
+          sqlQuery = withFilters + `\nLIMIT ${aiLimit}${aiOffset > 0 ? ' OFFSET ' + aiOffset : ''}`;
+          lastAiBaseSql = "SELECT * FROM bolag";
+          lastAppliedParamsKey = `${[...selectedLan].sort().join(",")}|${[...selectedSni].sort().join(",")}|${aiOffset}|${aiLimit}`;
+          runQuery(true);
+          return;
+        }
+      }
       if (fallbackToNewSearch) {
         if (aiQuery.trim() && aiReady && !aiRunning) runAiQuery();
         else aiInput?.focus();
       }
       return;
     }
-    const currentKey = `${[...selectedLan].sort().join(",")}|${aiOffset}|${aiLimit}`;
+    const currentKey = `${[...selectedLan].sort().join(",")}|${[...selectedSni].sort().join(",")}|${aiOffset}|${aiLimit}`;
     if (currentKey === lastAppliedParamsKey) return;
     lastAppliedParamsKey = currentKey;
-    const withLan = applyLanFilter(lastAiBaseSql);
+    const withLan = applySniFilter(applyLanFilter(lastAiBaseSql));
     sqlQuery = withLan + `\nLIMIT ${aiLimit}${aiOffset > 0 ? ' OFFSET ' + aiOffset : ''}`;
     runQuery(false);
   }
@@ -509,6 +612,7 @@
 
   onMount(() => {
     loadCrm();
+    loadSniCodes();
     loadPrefs().then(p => { columnMode = p.columnMode; });
   });
 
@@ -1144,7 +1248,7 @@
           const limitMatch = columnFixed.match(/\s+LIMIT\s+(\d+)(?:\s+OFFSET\s+\d+)?\s*$/i);
           const effectiveLimit = limitMatch ? parseInt(limitMatch[1], 10) : aiLimit;
           const baseSql = columnFixed.replace(/\s+LIMIT\s+\d+(\s+OFFSET\s+\d+)?\s*$/i, '').trim();
-          const withLan = applyLanFilter(baseSql);
+          const withLan = applySniFilter(applyLanFilter(baseSql));
           sqlQuery = withLan + `\nLIMIT ${effectiveLimit}${aiOffset > 0 ? ' OFFSET ' + aiOffset : ''}`;
           if (limitMatch && effectiveLimit !== aiLimit) {
             aiLimit = effectiveLimit;
@@ -1155,7 +1259,7 @@
           // (effectiveLimit, inte aiLimit — de kan skilja sig se ovan) så att
           // ett efterföljande blur utan ändring inte kör om i onödan.
           lastAiBaseSql = baseSql;
-          lastAppliedParamsKey = `${[...selectedLan].sort().join(",")}|${aiOffset}|${effectiveLimit}`;
+          lastAppliedParamsKey = `${[...selectedLan].sort().join(",")}|${[...selectedSni].sort().join(",")}|${aiOffset}|${effectiveLimit}`;
           addToAiHistory(aiQuery);
           runQuery(true);
           quickSaveActive = true;
@@ -1319,7 +1423,7 @@
 
 <svelte:window
   onmouseup={() => dragging = false}
-  onkeydown={(e) => { if (e.key === " " && e.ctrlKey) { e.preventDefault(); switchMode(aiMode === 'sql' ? 'chat' : 'sql'); } if (e.key === "Escape" && lanDropdownOpen) closeLanDropdown(); }}
+  onkeydown={(e) => { if (e.key === " " && e.ctrlKey) { e.preventDefault(); switchMode(aiMode === 'sql' ? 'chat' : 'sql'); } if (e.key === "Escape" && lanDropdownOpen) closeLanDropdown(); if (e.key === "Escape" && sniDropdownOpen) closeSniDropdown(); }}
 />
 
 <!-- SearchArea fyller återstående höjd i föräldern -->
@@ -1333,11 +1437,14 @@
     <div class="px-3 pt-12 pb-5">
       <div class="flex items-center gap-2">
         <!-- Vänster: historik (SQL-läge) / tom (chat-läge) — fast höjd för stabil layout.
-             pr-40 (inte bara pr-24) kompenserar för mitten-kolumnens -ml-32 nedan, så
-             Kompakt-knappen får samma ~96px luft till historikraderna som innan den
-             flyttades närmare för att centrera AI-sökfältet. mask-image tonar texten
+             pr-48 (höjt från pr-40 — användaren upplevde att skyddet mot
+             Kompakt-knappen triggade för sent, dvs texten hann nästan
+             överlappa knappen innan truncate/mask-image hann klippa den)
+             kompenserar för mitten-kolumnens -ml-40 nedan (höjt från -ml-32,
+             samma +2rem-steg) så clearance reserveras vid en bredare
+             fönsterstorlek, innan det blir trångt. mask-image tonar texten
              innan högerkanten som extra skydd på smala fönster där luften krymper. -->
-        <div class="flex-1 min-w-0 flex flex-col gap-0.5 h-[104px] pr-40"
+        <div class="flex-1 min-w-0 flex flex-col gap-0.5 h-[104px] pr-48"
           style="-webkit-mask-image: linear-gradient(to right, black 0%, black 80%, transparent 100%); mask-image: linear-gradient(to right, black 0%, black 80%, transparent 100%)">
           {#if aiMode === 'sql' && aiQueryHistory.length > 0}
             <p class="text-[9px] uppercase tracking-wide text-zinc-600 shrink-0 select-none">Historik</p>
@@ -1360,13 +1467,14 @@
         </div>
 
         <!-- Mitten: textarea med mode-knappar ovan och snippets nedan.
-             -ml-32 kompenserar Kompaktknappens absolut-positionerade bredd
-             (sticker ut åt vänster, ingen motsvarighet åt höger) så boxen
-             förblir visuellt centrerad som innan knappen fanns. Måste matcha
-             historik-kolumnens pr-40 ovanför (skillnad mot bas-pr-24 = 64px,
-             dvs dubbla -ml-16) — annars glider AI-fältet isär från tips-raden
-             under (som har kvar -ml-16, den korrekta referensen). -->
-        <div class="relative w-[44%] group -ml-32" onmouseenter={showNextTip}>
+             -ml-40 (höjt från -ml-32, samma +2rem-steg som historik-kolumnens
+             pr-40→pr-48 ovanför) kompenserar Kompaktknappens absolut-
+             positionerade bredd (sticker ut åt vänster, ingen motsvarighet åt
+             höger) så boxen förblir visuellt centrerad som innan knappen
+             fanns. Måste hållas i synk med historik-kolumnens pr-X ovanför —
+             annars glider AI-fältet isär från tips-raden under (som har kvar
+             -ml-16, den korrekta referensen). -->
+        <div class="relative w-[44%] group -ml-40" onmouseenter={showNextTip}>
           <!-- Tab centrerad, smälter ihop med textareans kant -->
           <div class="ai-tab absolute left-1/2 -translate-x-1/2 z-10 rounded-t-md"
             class:ai-thinking={aiRunning}
@@ -1507,6 +1615,22 @@
                 <span class="flex items-center justify-center min-w-[15px] h-[15px] px-1 rounded-full bg-amber-600 text-[10px] font-medium text-white leading-none">{selectedLan.size}</span>
               {/if}
               <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="transition-transform {lanDropdownOpen ? 'rotate-180' : ''}"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+
+            <!-- SNI-filter — samma mönster/stil som Län-filtret -->
+            <button
+              type="button"
+              bind:this={sniTriggerEl}
+              onclick={toggleSniDropdown}
+              title="Filtrera på SNI-bransch (exakt kodmatchning istället för AI:ns fritextgissning)"
+              class="flex items-center gap-1.5 text-xs rounded border p-1.5 transition-colors cursor-pointer
+                {selectedSni.size > 0 ? 'border-amber-600 bg-amber-950/40 text-amber-300' : 'border-zinc-700 hover:border-zinc-500 text-zinc-400 hover:text-zinc-200'}"
+            >
+              <span>SNI</span>
+              {#if selectedSni.size > 0}
+                <span class="flex items-center justify-center min-w-[15px] h-[15px] px-1 rounded-full bg-amber-600 text-[10px] font-medium text-white leading-none">{selectedSni.size}</span>
+              {/if}
+              <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="transition-transform {sniDropdownOpen ? 'rotate-180' : ''}"><path d="M6 9l6 6 6-6"/></svg>
             </button>
           </div>
           <div class="flex items-center gap-2">
@@ -2057,7 +2181,7 @@
   {/if}
 </div>
 
-{#if !searchVisible && (aiQuery.trim() || selectedLan.size > 0)}
+{#if !searchVisible && (aiQuery.trim() || selectedLan.size > 0 || selectedSni.size > 0)}
   <div class="fixed z-30 left-1/2 flex items-center gap-2" style="top:20px; transform:translate(-50%,-50%)">
     {#if aiQuery.trim()}
       <button
@@ -2078,6 +2202,13 @@
         onclick={() => searchVisible = true}
         title="Klicka för att visa sökfältet — länfilter aktivt"
       >Län: {selectedLan.size}</button>
+    {/if}
+    {#if selectedSni.size > 0}
+      <button
+        class="flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-amber-700 bg-amber-950/80 backdrop-blur text-xs text-amber-300 hover:border-amber-500 hover:text-amber-100 transition-colors cursor-pointer select-none"
+        onclick={() => searchVisible = true}
+        title="Klicka för att visa sökfältet — SNI-filter aktivt"
+      >SNI: {selectedSni.size}</button>
     {/if}
   </div>
 {/if}
@@ -2129,8 +2260,55 @@
   </div>
 {/if}
 
+{#if sniDropdownOpen && sniDropdownPos}
+  <div class="fixed inset-0 z-40" onclick={() => closeSniDropdown()}></div>
+  <div
+    class="fixed z-50 w-80 max-h-[70vh] overflow-y-auto rounded-md border border-zinc-700 bg-zinc-900 shadow-xl py-1 flex flex-col"
+    style="right:{sniDropdownPos.x}px; top:{sniDropdownPos.y}px;"
+  >
+    <div class="px-2 pb-1.5 sticky top-0 bg-zinc-900 border-b border-zinc-800 mb-1">
+      <input
+        bind:value={sniSearchQuery}
+        autofocus
+        placeholder="Sök kod eller bransch (t.ex. 62 eller frisör)..."
+        class="w-full bg-zinc-800 border border-zinc-700 rounded px-2 py-1.5 text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-500"
+      />
+      {#if selectedSni.size > 0}
+        <div class="flex items-center justify-between pt-1.5">
+          <span class="text-[10px] text-zinc-500">{selectedSni.size} valda</span>
+          <button type="button" onclick={() => selectedSni = new Set()} class="text-[10px] text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer">rensa</button>
+        </div>
+      {/if}
+    </div>
+    {#if sniCodes.length === 0}
+      <div class="px-2.5 py-2 text-xs text-zinc-500">
+        Ingen SNI-kodlista hittades i databasen — ladda ner en ny databas (Fönster &gt; Ladda ner databas) för att få tillgång till SNI-filtret.
+      </div>
+    {:else if sniFiltered.length === 0}
+      <div class="px-2.5 py-2 text-xs text-zinc-500">Inga koder matchar "{sniSearchQuery}"</div>
+    {:else}
+      {#each sniFiltered as { kod, namn }}
+        <button
+          type="button"
+          onclick={() => toggleSni(kod)}
+          title="{kod} — {namn}"
+          class="w-full text-left px-2.5 py-1.5 text-xs transition-colors cursor-pointer flex items-baseline gap-1.5
+            {selectedSni.has(kod) ? 'bg-amber-950/40 text-amber-300' : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'}"
+        >
+          <span class="shrink-0 font-mono text-[10px] text-zinc-500">{kod}</span>
+          <span class="truncate">{namn}</span>
+        </button>
+      {/each}
+      {#if sniCodes.length > sniFiltered.length && sniFiltered.length >= 200}
+        <div class="px-2.5 py-1 text-[10px] text-zinc-600">Visar 200 av {sniCodes.length} — skriv för att söka vidare</div>
+      {/if}
+    {/if}
+  </div>
+{/if}
+
 {#if quickSaveOpen && quickSavePopoverPos}
   <div class="fixed inset-0 z-40" onclick={() => quickSaveOpen = false}></div>
+
   <div
     class="fixed z-50 w-64 bg-zinc-900 border border-zinc-700 rounded-lg shadow-2xl p-3"
     style="left:{quickSavePopoverPos.x}px; top:{quickSavePopoverPos.y}px;"
