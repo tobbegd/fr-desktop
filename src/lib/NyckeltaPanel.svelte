@@ -91,7 +91,7 @@
             borderColor: cfg.color,
             backgroundColor: cfg.color + "22",
             fill: true,
-            tension: 0.3,
+            cubicInterpolationMode: "monotone",
             pointRadius: 4,
             pointHoverRadius: 6,
           }],
