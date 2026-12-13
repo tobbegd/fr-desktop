@@ -420,29 +420,41 @@
   // Start/Antal-fälten ska INTE plötsligt börja trigga AI-sökningar bara
   // för att användaren råkar ha oskickad text i sökfältet.
   function reapplyAiQueryParams(fallbackToNewSearch = false, triggerFromFilterChange = false) {
-    if (!result || !lastAiBaseSql) {
-      if (triggerFromFilterChange) {
-        // (a) Sökfältet har OSKICKAD text (användaren skrev något men har
-        //     inte tryckt Enter än) — Län/SNI-valet ska trigga EN AI-
-        //     sökning med den texten, inte ignorera den. runAiQuery()
-        //     tillämpar redan Län/SNI-filtren på sitt resultat.
-        if (aiQuery.trim() && aiReady && !aiRunning) {
-          runAiQuery();
-          return;
-        }
-        // (b) Sökfältet är helt tomt och ett Län/SNI-filter valts — det är
-        //     fortfarande en fullgod, avsiktlig sökning ("alla bolag i
-        //     Värmland med SNI 62"), inte ett no-op. Bygg då en egen
-        //     bas-fråga (SELECT * FROM bolag) och kör filtren direkt.
-        if (selectedLan.size > 0 || selectedSni.size > 0) {
-          const withFilters = applySniFilter(applyLanFilter("SELECT * FROM bolag"));
-          sqlQuery = withFilters + `\nLIMIT ${aiLimit}${aiOffset > 0 ? ' OFFSET ' + aiOffset : ''}`;
-          lastAiBaseSql = "SELECT * FROM bolag";
-          lastAppliedParamsKey = `${[...selectedLan].sort().join(",")}|${[...selectedSni].sort().join(",")}|${aiOffset}|${aiLimit}`;
-          runQuery(true);
-          return;
-        }
+    // triggerFromFilterChange: Län/SNI-dropdownen stängdes — vad som ska
+    // hända avgörs ALLTID av vad som faktiskt står i sökfältet just nu,
+    // oavsett om en äldre, orelaterad lastAiBaseSql råkar finnas kvar från
+    // en tidigare sökning i samma session (annars läggs filtret ovanpå
+    // den gamla frågan och ger felaktigt 0 rader — se bugg 2026-12 där
+    // "SNI 171 + Värmland" gav 0 träffar trots 8 riktiga pappersbolag,
+    // eftersom lastAiBaseSql fortfarande pekade på en tidigare, rensad
+    // sökning). Denna gren körs FÖRE lastAiBaseSql-kollen av just den
+    // anledningen — den ska inte kunna "ärva" en stale bas-fråga.
+    if (triggerFromFilterChange) {
+      // (a) Sökfältet har OSKICKAD text (användaren skrev något men har
+      //     inte tryckt Enter än) — Län/SNI-valet ska trigga EN AI-
+      //     sökning med den texten, inte ignorera den eller ärva en
+      //     gammal fråga. runAiQuery() tillämpar redan Län/SNI-filtren.
+      if (aiQuery.trim() && aiReady && !aiRunning) {
+        runAiQuery();
+        return;
       }
+      // (b) Sökfältet är helt tomt och ett Län/SNI-filter valts — det är
+      //     fortfarande en fullgod, avsiktlig sökning ("alla bolag i
+      //     Värmland med SNI 62"), inte ett no-op och inte en förfining
+      //     av en äldre fråga. Bygg alltid en FRÄSCH bas-fråga
+      //     (SELECT * FROM bolag) och kör filtren direkt.
+      if (selectedLan.size > 0 || selectedSni.size > 0) {
+        const withFilters = applySniFilter(applyLanFilter("SELECT * FROM bolag"));
+        sqlQuery = withFilters + `\nLIMIT ${aiLimit}${aiOffset > 0 ? ' OFFSET ' + aiOffset : ''}`;
+        lastAiBaseSql = "SELECT * FROM bolag";
+        lastAppliedParamsKey = `${[...selectedLan].sort().join(",")}|${[...selectedSni].sort().join(",")}|${aiOffset}|${aiLimit}`;
+        runQuery(true);
+        return;
+      }
+      // (c) Tomt sökfält och inget filter valt — inget att göra.
+      return;
+    }
+    if (!result || !lastAiBaseSql) {
       if (fallbackToNewSearch) {
         if (aiQuery.trim() && aiReady && !aiRunning) runAiQuery();
         else aiInput?.focus();
@@ -1477,7 +1489,7 @@
         <div class="relative w-[44%] group" onmouseenter={showNextTip}>
           <!-- Tab centrerad, smälter ihop med textareans kant -->
           <div class="ai-tab absolute left-1/2 -translate-x-1/2 z-10 rounded-t-md"
-            class:ai-thinking={aiRunning}
+            class:ai-thinking={aiRunning || running}
             class:ai-focused={aiInputFocused}
             style="bottom: calc(100% + 2px); margin-bottom: -4px; padding: 2px 2px 0 2px;">
             <div class="flex items-center gap-0 bg-zinc-900 rounded-t-sm relative z-[1]">
@@ -1529,7 +1541,7 @@
                 {COLUMN_MODE_DESC[columnMode]}. Klicka för att växla läge.
               </span>
             </HelpPoint>
-            <div class="ai-glow-wrapper flex-1 min-w-0" class:ai-thinking={aiRunning}>
+            <div class="ai-glow-wrapper flex-1 min-w-0" class:ai-thinking={aiRunning || running}>
             <textarea
               bind:this={aiInput}
               bind:value={aiQuery}
