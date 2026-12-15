@@ -13,7 +13,7 @@
   import NyckeltaPanel from "./NyckeltaPanel.svelte";
   import KartaPanel from "./KartaPanel.svelte";
   import { debug } from "$lib/debug.svelte";
-  import { buildSmartPrompt, buildChatPrompt, APP_HELP_TEXT, type AiExpl } from "$lib/aiPrompt";
+  import { buildSmartPrompt, buildChatPrompt, APP_HELP_TEXT, matchSniSynonyms, buildSniHint, type AiExpl, type SniSynonymRow } from "$lib/aiPrompt";
   import { incrementPendingAiCalls, loadPrefs, savePrefs } from "$lib/store";
   import { LAN_LIST } from "$lib/lan";
   import type { MenuItem } from "./MenuBar.svelte";
@@ -311,6 +311,7 @@
   // laddas från sni_codes-tabellen i exporten (se db_export.go writeSniCodes)
   // istället för en hårdkodad lista, eftersom SNI har ~1700 koder.
   let sniCodes = $state<{ kod: string; namn: string }[]>([]);
+  let sniSynonyms = $state<SniSynonymRow[]>([]);
   let selectedSni = $state(new Set<string>());
   let sniDropdownOpen = $state(false);
   let sniTriggerEl = $state<HTMLButtonElement | null>(null);
@@ -335,6 +336,19 @@
       // tyst till en tom lista (knappen visas men dropdownen blir tom)
       // istället för att krascha hela sökvyn.
       sniCodes = [];
+    }
+  }
+  // sni_synonymer (AI-genererade vardagsord→SNI-kod-synonymer, kopierade in
+  // i exporten från Postgres, se foretagsregistret-dev-skillens
+  // sni-synonym-generation.md) — laddas en gång, används som hint-källa för
+  // AI-fritextsökningen (matchSniSynonyms/buildSniHint, se runAiQuery).
+  // Äldre nedladdad databas kan sakna tabellen — degraderar tyst till en
+  // tom lista (ingen hint skickas, AI-sökningen funkar som innan).
+  async function loadSniSynonyms() {
+    try {
+      sniSynonyms = await tauri<SniSynonymRow[]>("get_sni_synonyms", { dbPath });
+    } catch {
+      sniSynonyms = [];
     }
   }
   function closeSniDropdown() {
@@ -624,8 +638,17 @@
 
   onMount(() => {
     loadCrm();
-    loadSniCodes();
     loadPrefs().then(p => { columnMode = p.columnMode; });
+  });
+
+  // sniCodes/sniSynonyms måste läsas om varje gång dbPath ändras, inte bara
+  // vid första mount — "Uppdatera databas" byter ut dbPath i runtime utan
+  // att remounta SearchArea, så en onMount-only load skulle fortsätta visa
+  // (eller matcha mot) den GAMLA filens data efter en uppdatering.
+  $effect(() => {
+    void dbPath;
+    loadSniCodes();
+    loadSniSynonyms();
   });
 
   async function setCrmStatus(orgnr: string, orgnamn: string, status: string) {
@@ -1235,7 +1258,16 @@
         setTimeout(() => { aiInput?.focus(); }, 0);
       } else {
         const promptFn = buildSmartPrompt;
-        const raw = await callAi(promptFn(schema, aiQuery, aiExpl, aiLimit));
+        const sniMatches = matchSniSynonyms(aiQuery, sniSynonyms);
+        const sniHint = buildSniHint(sniMatches);
+        if (debug.ai) {
+          if (sniMatches.length > 0) {
+            debug.log(`SNI-synonymmatchning: "${aiQuery}" → ${sniMatches.length} kandidat(er)\n${sniHint.trim()}`);
+          } else {
+            debug.log(`SNI-synonymmatchning: "${aiQuery}" → inga kandidater hittades`);
+          }
+        }
+        const raw = await callAi(promptFn(schema, aiQuery, aiExpl, aiLimit, sniHint));
         const rawTrimmed = raw.trim();
         let candidate = rawTrimmed.replace(/^```sql\n?/i, "").replace(/```$/, "").trim();
         if (!looksLikeSql(candidate)) {
@@ -1641,6 +1673,7 @@
             </button>
 
             <!-- SNI-filter — samma mönster/stil som Län-filtret -->
+            <HelpPoint number={9} text="Filtrera exakt på SNI-bransch/kod — ett alternativ till AI:ns fritextgissning av bransch." class="relative" tooltipAlign="right" badgeCorner="tr" badgeInset={true}>
             <button
               type="button"
               bind:this={sniTriggerEl}
@@ -1655,6 +1688,7 @@
               {/if}
               <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="transition-transform {sniDropdownOpen ? 'rotate-180' : ''}"><path d="M6 9l6 6 6-6"/></svg>
             </button>
+            </HelpPoint>
           </div>
           <div class="flex items-center gap-2">
             <label

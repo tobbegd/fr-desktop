@@ -193,11 +193,67 @@ ${sqlContext}${historyText}
 Användare: ${question}`;
 }
 
+// Rå rad från sni_synonymer-tabellen (kopierad in i exporten från Postgres,
+// se db/db_export.go writeSniSynonyms i foretagsregistret-repot). synonymer
+// är en ";"-separerad sträng, t.ex. "elbolag;strömbolag;kraftbolag".
+export type SniSynonymRow = { kod: string; benamning: string; synonymer: string };
+
+export type SniMatch = { kod: string; benamning: string; matchedTerm: string };
+
+// Matchar användarens sökord mot SNI-synonymlistan (vardagsord→SNI-kod, se
+// foretagsregistret-dev-skillens sni-synonym-generation.md) och returnerar
+// de bästa kandidat-koderna som hint åt AI:n — ersätter INTE AI:ns egen
+// branschtolkning, bara ett tips. Enkel substräng-matchning: frågan (eller
+// ett ord i den) måste innehålla en synonym, eller en synonym måste
+// innehålla ett ord i frågan (minst 4 tecken för att undvika brus på
+// korta/generiska ord). Max maxResults träffar, inga dubbletter av kod.
+export function matchSniSynonyms(
+  question: string,
+  rows: SniSynonymRow[],
+  maxResults: number = 5
+): SniMatch[] {
+  const q = question.toLowerCase();
+  const qWords = q.split(/[^a-zåäö0-9]+/i).filter(w => w.length >= 4);
+  const hits: SniMatch[] = [];
+  for (const row of rows) {
+    const synonyms = row.synonymer.split(";").map(s => s.trim()).filter(Boolean);
+    let matched: string | null = null;
+    for (const syn of synonyms) {
+      const synLower = syn.toLowerCase();
+      if (synLower.length < 4) continue;
+      // Helord-matchning, INTE godtycklig substräng — en tidigare version
+      // matchade "elbolag" mot "spelbolag" eftersom "spelbolag" råkar
+      // innehålla bokstäverna "elbolag" mitt i ordet (s-p-ELBOLAG). Samma
+      // magnet-ords-buggklass som sni/match.go dokumenterar (t.ex. "uran"
+      // i "restaurang") — tokenisera synonymen till ord och kräv att ETT
+      // av dess ord är EXAKT lika med ett ord i frågan, aldrig en
+      // delsträngsträff mitt i ett annat ord.
+      const synWords = synLower.split(/[^a-zåäö0-9]+/i).filter(w => w.length >= 4);
+      if (synWords.some(sw => qWords.includes(sw))) { matched = syn; break; }
+    }
+    if (matched) {
+      hits.push({ kod: row.kod, benamning: row.benamning, matchedTerm: matched });
+      if (hits.length >= maxResults) break;
+    }
+  }
+  return hits;
+}
+
+// Bygger den hint-text som skickas med i SQL-prompten när matchSniSynonyms
+// hittat kandidater — en separat funktion så SearchArea.svelte kan logga
+// EXAKT samma sträng till debug-konsolen som faktiskt skickas till AI:n.
+export function buildSniHint(matches: SniMatch[]): string {
+  if (matches.length === 0) return "";
+  const lines = matches.map(m => `${m.kod} (${m.benamning}) — matchade "${m.matchedTerm}"`);
+  return `\nKandidat-SNI-koder baserat på branschtermer i frågan (hjälpmedel, inte tvingande — bedöm själv om de är relevanta för frågan):\n${lines.join("\n")}\n`;
+}
+
 export function buildSmartPrompt(
   schema: Record<string, string[]>,
   question: string,
   aiExpl: AiExpl = {},
-  limit: number = 200
+  limit: number = 200,
+  sniHint: string = ""
 ): string {
   const columnGuide = buildColumnGuide(schema, aiExpl);
   const schemaText = Object.entries(schema)
@@ -205,7 +261,7 @@ export function buildSmartPrompt(
     .join("\n");
 
   return `Du är en SQL-expert för en svensk företagsdatabas i SQLite. Generera ENDAST en giltig SQL-fråga — inga förklaringar, ingen markdown, inget kodblock.
-
+${sniHint}
 Viktiga regler:
 - Använd ulow(kolumn) LIKE '%term%' för ALL textsökning (hanterar svenska tecken å,ä,ö) — aldrig LOWER()
 - För verksamhetstyp: sök i sni_1_namn, sni_2_namn, sni_3_namn, verksamhet, orgnamn med OR

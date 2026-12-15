@@ -242,6 +242,43 @@ async fn download_db(
         .map(|s| s.to_string())
 }
 
+// ---- SNI-synonymer ----
+
+#[derive(serde::Serialize)]
+struct SniSynonym {
+    kod: String,
+    benamning: String,
+    synonymer: String,
+}
+
+// Läser sni_synonymer-tabellen (AI-genererade vardagsord→SNI-kod-synonymer,
+// se foretagsregistret-dev-skillens sni-synonym-generation.md) från den
+// exporterade SQLite-filen. Äldre nedladdad databas kan sakna tabellen —
+// då returneras en tom lista (anropande kod degraderar tyst, se loadSniCodes
+// för samma mönster).
+#[tauri::command]
+async fn get_sni_synonyms(db_path: String) -> Result<Vec<SniSynonym>, String> {
+    tokio::task::spawn_blocking(move || {
+        let conn = rusqlite::Connection::open(&db_path).map_err(|e| e.to_string())?;
+        let mut stmt = match conn.prepare("SELECT kod, benamning, synonymer FROM sni_synonymer") {
+            Ok(s) => s,
+            Err(_) => return Ok(Vec::new()),
+        };
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(SniSynonym {
+                    kod: row.get(0)?,
+                    benamning: row.get(1)?,
+                    synonymer: row.get(2)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 // ---- Schema ----
 
 #[tauri::command]
@@ -1642,6 +1679,7 @@ pub fn run() {
             download_db,
             query_db,
             get_schema,
+            get_sni_synonyms,
             get_ai_explanations,
             save_file,
             save_file_binary,
