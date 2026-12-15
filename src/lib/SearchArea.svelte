@@ -138,6 +138,16 @@
     if (dbPath) loadSchema();
   });
 
+  // Klartextförklaring för rått kodade SCB-fält — visas som tooltip på
+  // cellvärdet i resultattabellen (se db_export.go:s ai_expl-text för
+  // kolumnen som helhet — detta är bara per-kod-värdet, "9"/"2"/etc,
+  // utan att behöva hovra kolumnrubriken och leta upp rätt kod i texten).
+  const CODE_VALUE_LABELS: Record<string, Record<string, string>> = {
+    ftg_stat: { "0": "Har aldrig varit verksam", "1": "Verksam", "9": "Ej verksam (ingen moms/arbetsgivare/F-skatt — oberoende av Bolagsverkets aktiv-status)" },
+    je_stat: { "1": "Registrerad hos Skatteverket", "2": "Registrerad på annat sätt (t.ex. värdepappersfond)", "9": "Ingår inte längre i SCB:s population" },
+    reklamsparr: { "1": "Tar emot reklam (ej spärrat)", "2": "Har frånsagt sig reklam (spärrat)" },
+  };
+
   let aiQueryHistory = $state<string[]>([]);
 
   const _historyPalette = ['#ff3366', '#ffcc00', '#00ff88', '#a78bfa', '#38bdf8', '#fb923c'];
@@ -1563,7 +1573,7 @@
                  annars knuffade in/ut AI-sökfältets vänsterkant vid varje
                  klick. rounded-l-sm (platt höger hörn) + gap-0 så knappen
                  ligger dikt mot sökfältets vänsterkant, inget mellanrum. -->
-            <HelpPoint number={8} text="Styr hur många kolumner som visas i resultattabellen. Kompakt visar bara det viktigaste, Alla visar samtliga kolumner." tooltipAlign="right" badgeCorner="tl" badgeInset={true} class="group/tip relative shrink-0 flex items-center" badgeClass="-translate-x-1 -translate-y-2.5">
+            <HelpPoint number={8} text="Styr hur många kolumner som visas i resultattabellen. Kompakt visar bara det viktigaste, Alla visar samtliga kolumner." tooltipAlign="right" badgeCorner="tl" badgeInset={true} class="group/tip relative shrink-0 flex items-center {aiRunning || running ? 'invisible' : ''}" badgeClass="-translate-x-1 -translate-y-2.5">
               <button
                 onclick={cycleColumnMode}
                 class="column-mode-tab rounded-l-sm px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer text-center {COLUMN_MODE_TEXT_CLASS[columnMode]}"
@@ -1594,7 +1604,7 @@
           <!-- Center: snabbspara (efter AI-sökning), annars snippets-toggle -->
           {#if !showSqlEditor && aiMode !== 'chat'}
             <div class="absolute top-full left-0 right-0 z-10" style="height:0; overflow:visible;">
-              {#if quickSaveActive}
+              {#if quickSaveActive && !aiRunning && !running}
                 {#key quickSaveKey}
                   <button
                     bind:this={quickSaveAnchorEl}
@@ -2075,7 +2085,9 @@
                 </th>
                 {#each result.columns as col}
                   {#if !hiddenCols.has(col) && !modeHiddenCols.has(col)}
+                  {@const colDesc = aiExpl["bolag"]?.[col] ?? aiExpl["arsredovisningar"]?.[col] ?? aiExpl["kontakter"]?.[col] ?? aiExpl["webbplatser"]?.[col]}
                   <th
+                    title={colDesc}
                     class="group sticky top-0 px-3 py-2 font-medium whitespace-nowrap border-b border-zinc-800 z-10 select-none transition-colors
                       {sortKeys.some(k => k.col === col)
                         ? 'bg-zinc-800 text-white'
@@ -2180,6 +2192,8 @@
                         <span class="text-zinc-600">NULL</span>
                       {:else if isMaskedEnskild}
                         <span class="text-zinc-500" title="Enskild firma — organisationsnumret visas inte av integritetsskäl (motsvarar ägarens personnummer)">**********</span>
+                      {:else if CODE_VALUE_LABELS[col]?.[String(row[colIdx])]}
+                        <span title={CODE_VALUE_LABELS[col][String(row[colIdx])]}>{String(row[colIdx])}</span>
                       {:else}
                         {String(row[colIdx])}
                       {/if}
