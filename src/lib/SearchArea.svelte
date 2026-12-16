@@ -24,6 +24,7 @@
 
   type Props = {
     dbPath: string;
+    dbVersion?: number;
     onOpenAiSettings: () => void;
     onOpenMail?: () => void;
     showSqlEditor?: boolean;
@@ -33,7 +34,7 @@
     kartaMenuItems?: MenuItem[];
     collapseSearch?: boolean;
   };
-  let { dbPath, onOpenAiSettings, onOpenMail, showSqlEditor = $bindable(false), showDashboard = $bindable(true), actionMenuItems = $bindable([]), mailMenuItems = $bindable([]), kartaMenuItems = $bindable([]), collapseSearch = true }: Props = $props();
+  let { dbPath, dbVersion = 0, onOpenAiSettings, onOpenMail, showSqlEditor = $bindable(false), showDashboard = $bindable(true), actionMenuItems = $bindable([]), mailMenuItems = $bindable([]), kartaMenuItems = $bindable([]), collapseSearch = true }: Props = $props();
 
   let showSnippets = $state(false);
   let showHistory = $state(false);
@@ -123,14 +124,6 @@
 
   let schema = $state<Record<string, string[]>>({});
   let aiExpl = $state<AiExpl>({});
-  // Antal aktiva bolag utan känt säteslän i aktuell export — null = okänt/ej
-  // laddat än, 0 = alla har län. Visas som diskret varningstext vid Län-
-  // filtret så bortfallet inte sker tyst (se Testrapport_fr-app_v0.1.10,
-  // punkt 3.2). Free/Standard-tier har ingen sateslän-kolumn alls — då
-  // misslyckas anropet tyst och texten visas aldrig (korrekt, filtret finns
-  // inte där heller).
-  let saknarLan = $state<number | null>(null);
-
   async function loadSchema() {
     if (!dbPath) return;
     try {
@@ -139,15 +132,14 @@
         tauri<AiExpl>("get_ai_explanations", { dbPath }).catch(() => ({} as AiExpl)),
       ]);
     } catch {}
-    try {
-      const stats = await tauri<{ saknar_lan: number }>("get_db_stats", { dbPath });
-      saknarLan = stats.saknar_lan ?? 0;
-    } catch {
-      saknarLan = null;
-    }
   }
 
   $effect(() => {
+    // dbVersion i beroendelistan: dbPath pekar alltid på samma fil på disk
+    // (skrivs över vid nedladdning), så en ny nedladdning ändrar INTE
+    // dbPath-strängen — utan dbVersion skulle schema/stats aldrig läsas om
+    // förrän appen startas om.
+    dbVersion;
     if (dbPath) loadSchema();
   });
 
@@ -1952,7 +1944,7 @@
 
   <!-- Dashboard (visas när ingen sökning gjorts) -->
   {#if !result && !error && showDashboard && aiMode !== 'chat'}
-    <DashboardPanel {dbPath} />
+    <DashboardPanel {dbPath} {dbVersion} />
   {/if}
 
   <!-- Resultat -->
@@ -2339,11 +2331,6 @@
       <div class="flex items-center justify-between px-2.5 py-1 border-b border-zinc-800 mb-1">
         <span class="text-[10px] text-zinc-500">{selectedLan.size} valda</span>
         <button type="button" onclick={() => selectedLan = new Set()} class="text-[10px] text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer">rensa</button>
-      </div>
-    {/if}
-    {#if saknarLan}
-      <div class="px-2.5 py-1 border-b border-zinc-800 mb-1 text-[10px] text-amber-500/80">
-        {saknarLan.toLocaleString("sv-SE")} bolag saknar känt län och visas inte vid länfiltrering
       </div>
     {/if}
     {#each LAN_LIST as { code, name }}
