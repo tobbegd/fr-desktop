@@ -509,6 +509,7 @@ struct DbStats {
     med_webbadress: i64,
     med_arsredovisning: i64,
     med_koordinater: i64,
+    saknar_lan: i64,
     generated_at: String,
 }
 
@@ -517,13 +518,17 @@ fn get_db_stats(db_path: String) -> Result<DbStats, String> {
     let conn = rusqlite::Connection::open(&db_path).map_err(|e| e.to_string())?;
     let mut s = DbStats {
         total: 0, med_email: 0, med_webbadress: 0,
-        med_arsredovisning: 0, med_koordinater: 0, generated_at: String::new(),
+        med_arsredovisning: 0, med_koordinater: 0, saknar_lan: 0, generated_at: String::new(),
     };
     conn.query_row("SELECT COUNT(*) FROM bolag WHERE aktiv = 1", [], |r| r.get(0)).map(|v| s.total = v).ok();
     conn.query_row("SELECT COUNT(*) FROM bolag WHERE aktiv = 1 AND email != ''", [], |r| r.get(0)).map(|v| s.med_email = v).ok();
     conn.query_row("SELECT COUNT(*) FROM bolag WHERE aktiv = 1 AND webbadress != ''", [], |r| r.get(0)).map(|v| s.med_webbadress = v).ok();
     conn.query_row("SELECT COUNT(*) FROM bolag WHERE aktiv = 1 AND ar_year IS NOT NULL", [], |r| r.get(0)).map(|v| s.med_arsredovisning = v).ok();
     conn.query_row("SELECT COUNT(*) FROM bolag WHERE aktiv = 1 AND lat IS NOT NULL AND lat != 0", [], |r| r.get(0)).map(|v| s.med_koordinater = v).ok();
+    // sateslän finns bara i Pro-tier-exporten — saknas kolumnen (Free/Standard)
+    // misslyckas query_row tyst via .ok(), saknar_lan blir kvar på 0 (länfiltret
+    // existerar inte för de tiersen så varningen är irrelevant där ändå).
+    conn.query_row("SELECT COUNT(*) FROM bolag WHERE aktiv = 1 AND (sateslän IS NULL OR sateslän = '')", [], |r| r.get(0)).map(|v| s.saknar_lan = v).ok();
     conn.query_row("SELECT generated_at FROM metadata LIMIT 1", [], |r| r.get(0)).map(|v| s.generated_at = v).ok();
     Ok(s)
 }
