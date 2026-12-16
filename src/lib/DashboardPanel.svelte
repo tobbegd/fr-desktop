@@ -1,8 +1,8 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
 
-  type Props = { dbPath: string };
-  let { dbPath }: Props = $props();
+  type Props = { dbPath: string; dbVersion?: number };
+  let { dbPath, dbVersion = 0 }: Props = $props();
 
   type Stats = {
     total: number;
@@ -16,6 +16,9 @@
   let stats = $state<Stats | null>(null);
 
   $effect(() => {
+    // dbVersion tvingar omläsning efter en nedladdning — dbPath pekar på
+    // samma fil på disk oavsett (se SearchArea.svelte för samma mönster).
+    dbVersion;
     if (!dbPath) return;
     invoke<Stats>("get_db_stats", { dbPath }).then(s => stats = s).catch(() => {});
   });

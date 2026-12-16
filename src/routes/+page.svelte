@@ -40,6 +40,12 @@
   let dbSha256 = $state("");
   let dbPath = $state("");
   let dbExportDate = $state("");
+  // Räknas upp vid varje lyckad nedladdning. dbPath pekar alltid på samma
+  // fil på disk (foretagsdatabasen.sqlite skrivs över), så Sveltes
+  // reaktivitet triggar INTE om bara på dbPath efter en ny nedladdning —
+  // strängen är ju identisk. dbVersion ger SearchArea/DashboardPanel en
+  // egen signal att faktiskt läsa om schema/stats utan att kräva omstart.
+  let dbVersion = $state(0);
 
 
   // Offline-inloggningar (nödläge)
@@ -341,6 +347,7 @@
       dbSha256 = updateFile.sha256;
       dbPath = downloadedPath;
       dbExportDate = exportDate;
+      dbVersion++;
       updateAvailable = false;
       updateFile = null;
       showStatus("Databasen är uppdaterad.", "success");
@@ -657,6 +664,7 @@
     <SearchArea
       bind:this={searchArea}
       {dbPath}
+      {dbVersion}
       onOpenAiSettings={() => { prevView = view; settingsInitialSection = "ai"; view = "settings"; }}
       onOpenMail={() => { prevView = view; view = "mail"; }}
       bind:showSqlEditor
