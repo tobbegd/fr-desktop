@@ -1404,7 +1404,7 @@
       disabled: selectedRows.size === 0,
     });
     items.push({
-      label: `Exportera alla (${filteredRows.length})`,
+      label: `Exportera alla i listan (${filteredRows.length})`,
       action: () => { exportPanel = { rows: filteredRows.map(({ row }) => row), label: "alla rader" }; },
       disabled: filteredRows.length === 0,
     });
@@ -2547,7 +2547,7 @@
         disabled: selectedRows.size === 0,
       },
       {
-        label: `Exportera alla (${filteredRows.length})`,
+        label: `Exportera alla i listan (${filteredRows.length})`,
         action: () => exportPanel = { rows: filteredRows.map(({ row }) => row), label: "alla rader" },
         disabled: filteredRows.length === 0,
       },
