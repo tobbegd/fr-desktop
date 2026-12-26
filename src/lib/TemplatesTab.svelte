@@ -62,7 +62,7 @@
   }
 
   function nyTemplate() {
-    selected = { id: 0, namn: "Ny template", amne: "", brodtext: "", content_type: "text", skapad: "" };
+    selected = { id: 0, namn: "Ny mall", amne: "", brodtext: "", content_type: "text", skapad: "" };
     sparat = false;
   }
 
@@ -123,7 +123,7 @@
       <button
         onclick={nyTemplate}
         class="w-full px-2 py-1.5 text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded transition-colors cursor-pointer text-left"
-      >+ Ny template</button>
+      >+ Ny mall</button>
     </div>
     <div class="flex-1 overflow-y-auto">
       {#each templates as t}

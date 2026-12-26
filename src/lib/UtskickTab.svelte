@@ -126,7 +126,7 @@
             {/if}
           </button>
         {:else}
-          <p class="text-xs text-zinc-600 px-4 py-3">Inga e-postmallar. Skapa en under fliken Templates.</p>
+          <p class="text-xs text-zinc-600 px-4 py-3">Inga e-postmallar. Skapa en under fliken E-postmallar.</p>
         {/each}
       </div>
     </div>
