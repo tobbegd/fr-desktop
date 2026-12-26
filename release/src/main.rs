@@ -17,7 +17,7 @@ const GITHUB_API: &str = "https://api.github.com";
 const PLATFORMS: &[(&str, &str, &str)] = &[
     ("fr-app-ubuntu-22.04",   ".AppImage",   "linux-x86_64"),
     ("fr-app-windows-latest", ".msi",        "windows-x86_64"),
-    ("fr-app-macos-latest",   ".app.tar.gz", "darwin-universal"),
+    ("fr-app-macos-15-intel", ".app.tar.gz", "darwin-universal"),
 ];
 
 #[derive(Parser)]
