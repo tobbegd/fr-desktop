@@ -1748,7 +1748,7 @@
               type="button"
               bind:this={schemaTriggerEl}
               onclick={() => { showSchema = !showSchema; showHistory = false; if (showSchema) positionSqlDropdown(schemaTriggerEl); }}
-              class="flex items-center gap-1.5 text-xs rounded border p-1.5 transition-colors cursor-pointer
+              class="flex items-center gap-1.5 text-xs rounded border p-1.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-zinc-500
                 {showSchema ? 'border-zinc-500 bg-zinc-800 text-zinc-200' : 'border-zinc-700 hover:border-zinc-500 text-zinc-400 hover:text-zinc-200'}"
             >
               <span>Schema</span>
@@ -1856,7 +1856,7 @@
         <button
           onclick={() => { showSnippets = !showSnippets; showHistory = false; blinkSnippet = false; }}
           title={showSnippets ? "Dölj snippets" : "Visa snippets"}
-          class="absolute -bottom-3 left-1/2 -translate-x-1/2 z-10 px-3 py-0.5 text-xs rounded-full border bg-zinc-900 text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer select-none
+          class="absolute -bottom-3 left-1/2 -translate-x-1/2 z-10 px-3 py-0.5 text-xs rounded-full border bg-zinc-900 text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer select-none focus:outline-none focus-visible:ring-1 focus-visible:ring-zinc-500
             {blinkSnippet ? 'border-orange-500 snippet-blink' : 'border-zinc-700 hover:border-zinc-500'}"
         >{showSnippets ? "▲" : "▼"}</button>
       </div>
@@ -1873,7 +1873,7 @@
           <span class="text-xs text-zinc-600">{shortcutLabel("Ctrl+Enter")} för att köra</span>
           <button
             onclick={() => { showHistory = !showHistory; showSchema = false; if (showHistory) positionSqlDropdown(); }}
-            class="text-xs transition-colors cursor-pointer select-none {showHistory ? 'text-zinc-200 hover:text-white' : 'text-zinc-600 hover:text-zinc-300'}"
+            class="text-xs transition-colors cursor-pointer select-none focus:outline-none focus-visible:ring-1 focus-visible:ring-zinc-500 rounded {showHistory ? 'text-zinc-200 hover:text-white' : 'text-zinc-600 hover:text-zinc-300'}"
           >{showHistory ? "Dölj historik" : "Historik"}</button>
           <button
             onclick={() => { showSqlEditor = false; showHistory = false; showSchema = false; }}
