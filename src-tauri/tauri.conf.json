@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "fr-app",
+  "productName": "FDB-Desktop",
   "version": "0.1.10",
   "identifier": "se.foretagsdatabasen.desktop",
   "build": {
