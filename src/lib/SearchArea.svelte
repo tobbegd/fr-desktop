@@ -1484,7 +1484,16 @@
 
 <svelte:window
   onmouseup={() => dragging = false}
-  onkeydown={(e) => { if (e.key === " " && modKey(e)) { e.preventDefault(); switchMode(aiMode === 'sql' ? 'chat' : 'sql'); } if (e.key === "Escape" && lanDropdownOpen) closeLanDropdown(); if (e.key === "Escape" && sniDropdownOpen) closeSniDropdown(); }}
+  onkeydown={(e) => {
+    if (e.key === " " && modKey(e)) { e.preventDefault(); switchMode(aiMode === 'sql' ? 'chat' : 'sql'); }
+    if (e.key !== "Escape") return;
+    if (lanDropdownOpen) { closeLanDropdown(); return; }
+    if (sniDropdownOpen) { closeSniDropdown(); return; }
+    if (contextMenu) { contextMenu = null; return; }
+    if (showSchema) { showSchema = false; return; }
+    if (showHistory) { showHistory = false; return; }
+    if (showSnippets) { showSnippets = false; return; }
+  }}
 />
 
 <!-- SearchArea fyller återstående höjd i föräldern -->
