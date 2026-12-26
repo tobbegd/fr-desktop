@@ -28,7 +28,7 @@
     { id: "ai", label: "AI-assistent" },
     { id: "mail", label: "Mailutskick" },
     { id: "appearance", label: "Utseende" },
-    { id: "debug", label: "Debug" },
+    ...(import.meta.env.DEV ? [{ id: "debug", label: "Debug" }] : []),
   ];
 
   function maskedKey(key: string) {
