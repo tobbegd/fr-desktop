@@ -51,9 +51,13 @@
     if (openIdx === null) return;
     if (!(e.target as HTMLElement).closest('[data-menubar]')) openIdx = null;
   }
+
+  function onWindowKeydown(e: KeyboardEvent) {
+    if (e.key === "Escape" && openIdx !== null) { openIdx = null; }
+  }
 </script>
 
-<svelte:window onmousemove={onMouseMove} onmouseup={onMouseUp} onclick={onWindowClick} />
+<svelte:window onmousemove={onMouseMove} onmouseup={onMouseUp} onclick={onWindowClick} onkeydown={onWindowKeydown} />
 
 <div class="flex self-stretch group" data-menubar>
   {#each menus as menu, idx}
