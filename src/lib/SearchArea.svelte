@@ -154,6 +154,17 @@
     reklamsparr: { "1": "Tar emot reklam (ej spärrat)", "2": "Har frånsagt sig reklam (spärrat)" },
   };
 
+  // Rena visningsnamn för kolumnrubriker som annars ser inkonsekventa ut i
+  // tabellen (testrapport: "sateslän" bredvid "sateskommun" — bara den ena
+  // har ä). Ändrar BARA vad som visas i <th>; den faktiska databaskolumnen,
+  // SQL och AI-prompterna refererar fortfarande till "sateskommun".
+  const COLUMN_DISPLAY_LABELS: Record<string, string> = {
+    sateskommun: "sätekommun",
+  };
+  function columnLabel(col: string): string {
+    return COLUMN_DISPLAY_LABELS[col] ?? col;
+  }
+
   let aiQueryHistory = $state<string[]>([]);
 
   const _historyPalette = ['#ff3366', '#ffcc00', '#00ff88', '#a78bfa', '#38bdf8', '#fb923c'];
@@ -2111,7 +2122,7 @@
                   >
                     <span class="flex items-center gap-1">
                       <span class="cursor-pointer" title="Sortera" onclick={() => handleHeaderClick(col)}>
-                        {col}
+                        {columnLabel(col)}
                         {#if sortKeys.findIndex(k => k.col === col) !== -1}
                           {@const k = sortKeys.find(k => k.col === col)!}
                           {@const pos = sortKeys.findIndex(k => k.col === col) + 1}
