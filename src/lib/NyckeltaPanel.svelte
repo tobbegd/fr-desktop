@@ -110,6 +110,7 @@
           scales: {
             x: { ticks: { color: "#a1a1aa" }, grid: { color: "#3f3f46" } },
             y: {
+              beginAtZero: true,
               ticks: { color: "#a1a1aa", callback: v => fmt(Number(v), cfg.unit) },
               grid: { color: "#3f3f46" },
             },
