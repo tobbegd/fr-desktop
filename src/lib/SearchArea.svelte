@@ -917,7 +917,8 @@
   }
 
   function deleteSelected() {
-    excludedRows = new Set([...excludedRows, ...selectedRows]);
+    const toDelete = filteredRows.filter(({ i }) => selectedRows.has(i)).map(({ i }) => i);
+    excludedRows = new Set([...excludedRows, ...toDelete]);
     selectedRows = new Set();
     currentPage = 0;
   }
