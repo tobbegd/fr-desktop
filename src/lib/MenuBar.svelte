@@ -66,7 +66,7 @@
       <button
         data-menu-trigger={idx}
         onclick={(e) => { toggle(idx); }}
-        class="px-3 text-sm transition-colors cursor-pointer self-stretch flex items-center gap-1 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-zinc-500
+        class="px-3 text-sm transition-colors cursor-pointer self-stretch flex items-center gap-1 focus:outline-none
           {openIdx === idx ? 'bg-zinc-700 text-white' : isTorn ? 'text-zinc-600' : 'text-zinc-500 group-hover:text-white hover:bg-zinc-800'}"
       >
         <span>{menu.label}</span>
@@ -78,7 +78,7 @@
           <!-- Tearoff-rad -->
           <button
             onclick={() => tearoff(idx, triggerEl)}
-            class="w-full px-3 py-0.5 text-center border-b border-dashed border-zinc-600 text-zinc-500 hover:text-zinc-300 hover:bg-zinc-700/40 cursor-grab transition-colors text-xs tracking-widest focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-zinc-500"
+            class="w-full px-3 py-0.5 text-center border-b border-dashed border-zinc-600 text-zinc-500 hover:text-zinc-300 hover:bg-zinc-700/40 cursor-grab transition-colors text-xs tracking-widest focus:outline-none"
           >· · · · · · · · · · · ·</button>
 
           {#each menu.items as item}
@@ -88,7 +88,7 @@
               <button
                 onclick={() => { if (!item.disabled) { item.action(); openIdx = null; } }}
                 disabled={item.disabled}
-                class="w-full text-left px-3 py-1.5 text-sm flex items-center justify-between gap-8 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-zinc-500
+                class="w-full text-left px-3 py-1.5 text-sm flex items-center justify-between gap-8 focus:outline-none
                   {item.disabled ? 'text-zinc-600 cursor-default' : 'text-zinc-300 hover:bg-zinc-700 hover:text-white cursor-pointer'}"
               >
                 <span>{item.label}</span>
@@ -117,7 +117,7 @@
       <span class="text-xs text-zinc-400">{menu.label}</span>
       <button
         onclick={() => closeTorn(idx)}
-        class="text-zinc-500 hover:text-white transition-colors leading-none ml-4 cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-zinc-500"
+        class="text-zinc-500 hover:text-white transition-colors leading-none ml-4 cursor-pointer focus:outline-none"
       >×</button>
     </div>
     <div class="py-1">
@@ -128,7 +128,7 @@
           <button
             onclick={() => { if (!item.disabled) item.action(); }}
             disabled={item.disabled}
-            class="w-full text-left px-3 py-1.5 text-sm flex items-center justify-between gap-8 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-zinc-500
+            class="w-full text-left px-3 py-1.5 text-sm flex items-center justify-between gap-8 focus:outline-none
               {item.disabled ? 'text-zinc-600 cursor-default' : 'text-zinc-300 hover:bg-zinc-700 hover:text-white cursor-pointer'}"
           >
             <span>{item.label}</span>
