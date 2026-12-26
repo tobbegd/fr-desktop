@@ -28,7 +28,7 @@
     { id: "ai", label: "AI-assistent" },
     { id: "mail", label: "Mailutskick" },
     { id: "appearance", label: "Utseende" },
-    ...(import.meta.env.DEV ? [{ id: "debug", label: "Debug" }] : []),
+    { id: "debug", label: "Debug" },
   ];
 
   function maskedKey(key: string) {
@@ -196,6 +196,7 @@
               <p class="text-xs text-zinc-500">Visar ett flytande loggfönster längst ned i appen.</p>
             </div>
           </label>
+          {#if import.meta.env.DEV}
           <label class="flex items-center gap-3 {debug.console ? 'cursor-pointer' : 'opacity-40 cursor-not-allowed'}">
             <input
               type="checkbox"
@@ -212,6 +213,7 @@
               <p class="text-xs text-zinc-500">Loggar promptar och svar från AI-backend i debug-konsollen.</p>
             </div>
           </label>
+          {/if}
         </div>
       {/if}
     </div>
