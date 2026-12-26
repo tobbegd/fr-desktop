@@ -257,6 +257,17 @@
     }
     const coords = points.map(p => `${p.lon},${p.lat}`).join(";");
 
+    // Den publika OSRM-demoservern (router.project-osrm.org) svarar med ett
+    // kryptiskt "OSRM 400" när för många punkter skickas i ett /trip-anrop
+    // (testrapporten reproducerade krasch vid 131 stopp). Stoppa tidigt med
+    // ett begripligt felmeddelande istället för att låta fetchen misslyckas.
+    const MAX_ROUTE_STOPS = 100;
+    if (points.length > MAX_ROUTE_STOPS) {
+      routeError = `För många stopp för ruttplanering (${points.length}, max ${MAX_ROUTE_STOPS}). Dela upp i flera rutter.`;
+      routeLoading = false;
+      return;
+    }
+
     try {
       const res = await fetch(
         `https://router.project-osrm.org/trip/v1/driving/${coords}?roundtrip=false&source=first&overview=full&geometries=geojson`,
