@@ -13,6 +13,7 @@
   import DebugConsole from "$lib/DebugConsole.svelte";
   import MailPage from "$lib/MailPage.svelte";
   import { debug } from "$lib/debug.svelte";
+  import { modKey, shortcutLabel } from "$lib/platform";
   import { appearance } from "$lib/appearance.svelte";
   import { showStatus, clearStatus, status } from "$lib/status.svelte";
   import MessagesPanel from "$lib/MessagesPanel.svelte";
@@ -404,7 +405,7 @@
       items: [
         { label: "Inställningar", action: () => { prevView = view; settingsInitialSection = "general"; view = "settings"; } },
         { separator: true },
-        { label: "Avsluta", shortcut: "Ctrl+Q", action: () => invoke("quit") },
+        { label: "Avsluta", shortcut: shortcutLabel("Ctrl+Q"), action: () => invoke("quit") },
       ],
     },
     {
@@ -450,7 +451,7 @@
   ]);
 
   function onKeydown(e: KeyboardEvent) {
-    if (e.ctrlKey && e.key === "q") { e.preventDefault(); invoke("quit"); }
+    if (modKey(e) && e.key === "q") { e.preventDefault(); invoke("quit"); }
   }
 </script>
 

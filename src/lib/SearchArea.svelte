@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { modKey, shortcutLabel } from "$lib/platform";
   import { invoke } from "@tauri-apps/api/core";
   const tauri = invoke;
   import { openUrl } from "@tauri-apps/plugin-opener";
@@ -45,7 +46,7 @@
     'Skriv "med email" (eller "med telefon"/"med webbadress") för att bara få bolag där fältet faktiskt finns.',
     'Ange antal direkt i frågan, t.ex. "50 restauranger i Göteborg", för att styra hur många rader du får.',
     'Skriv "med karta" i frågan, t.ex. "taxi stockholm med karta", för att få bolag som kan visas på Karta-menyn.',
-    'Växla till chat-läge med Ctrl+Space för att prata med AI:n och förfina en sökning istället för att söka direkt.',
+    `Växla till chat-läge med ${shortcutLabel("Ctrl+Space")} för att prata med AI:n och förfina en sökning istället för att söka direkt.`,
     'I chat-läge kan du säga "förfina min senaste sökning — lägg till X" så bygger AI:n vidare på föregående resultat.',
     'Sökresultat kan visas på karta via Karta-menyn — rita en polygon för att avgränsa ett geografiskt område.',
     'Dra i kryssrutan för att markera flera rader snabbt, eller shift-klicka för att markera ett helt intervall.',
@@ -1483,7 +1484,7 @@
 
 <svelte:window
   onmouseup={() => dragging = false}
-  onkeydown={(e) => { if (e.key === " " && e.ctrlKey) { e.preventDefault(); switchMode(aiMode === 'sql' ? 'chat' : 'sql'); } if (e.key === "Escape" && lanDropdownOpen) closeLanDropdown(); if (e.key === "Escape" && sniDropdownOpen) closeSniDropdown(); }}
+  onkeydown={(e) => { if (e.key === " " && modKey(e)) { e.preventDefault(); switchMode(aiMode === 'sql' ? 'chat' : 'sql'); } if (e.key === "Escape" && lanDropdownOpen) closeLanDropdown(); if (e.key === "Escape" && sniDropdownOpen) closeSniDropdown(); }}
 />
 
 <!-- SearchArea fyller återstående höjd i föräldern -->
@@ -1860,7 +1861,7 @@
       {/if}
       <div class="relative flex items-center justify-between" bind:this={sqlToolbarEl}>
         <div class="flex items-center gap-3">
-          <span class="text-xs text-zinc-600">Ctrl+Enter för att köra</span>
+          <span class="text-xs text-zinc-600">{shortcutLabel("Ctrl+Enter")} för att köra</span>
           <button
             onclick={() => { showHistory = !showHistory; showSchema = false; if (showHistory) positionSqlDropdown(); }}
             class="text-xs transition-colors cursor-pointer select-none {showHistory ? 'text-zinc-200 hover:text-white' : 'text-zinc-600 hover:text-zinc-300'}"
