@@ -85,6 +85,7 @@
   let searchLoading = $state(false);
   let searchError = $state("");
   let searchTruncated = $state(false);
+  let markersTruncated = $state(false);
 
   // --- Icons ---
 
@@ -512,7 +513,16 @@
     const postortGroups = new Map<string, Bolag[]>();
     const bounds: [number, number][] = [];
 
-    for (const b of bolag) {
+    // Varje bolag blir en egen SVG-divIcon-markör på kartan — med
+    // tillräckligt stora resultat (sökning utan filter, stor polygon) blev
+    // appen nästan oanvändbar eller kraschade (testrapport: "jättemånga blå
+    // pluppar"). Kapa antalet markörer och visa en varning istället för att
+    // rendera allt.
+    const MAX_MARKERS = 3000;
+    markersTruncated = bolag.length > MAX_MARKERS;
+    const bolagToRender = markersTruncated ? bolag.slice(0, MAX_MARKERS) : bolag;
+
+    for (const b of bolagToRender) {
       if (b.lat !== null && b.lon !== null) {
         const wp: Waypoint = {
           lat: b.lat, lon: b.lon, exact: true, items: [b],
@@ -746,6 +756,9 @@
   {/if}
   {#if searchTruncated}
     <div class="shrink-0 px-5 py-2 text-xs text-yellow-600 border-b border-zinc-800">Varning: området är för stort — resultatet är avkortat. Rita en mindre markering.</div>
+  {/if}
+  {#if markersTruncated}
+    <div class="shrink-0 px-5 py-2 text-xs text-yellow-600 border-b border-zinc-800">Varning: för många bolag att visa på kartan — bara de första 3000 markörerna visas. Filtrera sökningen för att se alla.</div>
   {/if}
 
   <div class="relative flex-1 min-h-0">
