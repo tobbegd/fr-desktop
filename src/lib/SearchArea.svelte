@@ -1688,7 +1688,7 @@
               type="button"
               bind:this={lanTriggerEl}
               onclick={toggleLanDropdown}
-              class="flex items-center gap-1.5 text-xs rounded border p-1.5 transition-colors cursor-pointer
+              class="flex items-center gap-1.5 text-xs rounded border p-1.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-zinc-500
                 {selectedLan.size > 0 ? 'border-amber-600 bg-amber-950/40 text-amber-300' : 'border-zinc-700 hover:border-zinc-500 text-zinc-400 hover:text-zinc-200'}"
             >
               <span>Län</span>
@@ -1705,7 +1705,7 @@
               bind:this={sniTriggerEl}
               onclick={toggleSniDropdown}
               title="Filtrera på SNI-bransch (exakt kodmatchning istället för AI:ns fritextgissning)"
-              class="flex items-center gap-1.5 text-xs rounded border p-1.5 transition-colors cursor-pointer
+              class="flex items-center gap-1.5 text-xs rounded border p-1.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-zinc-500
                 {selectedSni.size > 0 ? 'border-amber-600 bg-amber-950/40 text-amber-300' : 'border-zinc-700 hover:border-zinc-500 text-zinc-400 hover:text-zinc-200'}"
             >
               <span>SNI</span>
